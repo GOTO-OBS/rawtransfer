@@ -10,6 +10,7 @@ workers = env.int("WORKERS")
 destination_raw_directory = env("DESTINATION_RAW_DIRECTORY")
 header_card = env("HEADER_CARD")
 header_ext = env("HEADER_EXT")
+transfer_timeout = env.int("TRANSFER_TIMEOUT")
 
 db_host = env("DB_HOST")
 db_port = env.int("DB_PORT")
