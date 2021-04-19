@@ -12,6 +12,6 @@ header_card = env("HEADER_CARD")
 header_ext = env("HEADER_EXT")
 
 db_host = env("DB_HOST")
-db_port = env("DB_PORT")
+db_port = env.int("DB_PORT")
 db_user = env("DB_USER")
 db_name = env("DB_NAME")
