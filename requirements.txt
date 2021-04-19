@@ -1,0 +1,4 @@
+astropy==4.2.1
+environs==9.3.2
+psycopg2==2.8.6
+watchdog==2.0.2
