@@ -101,7 +101,8 @@ def setup_destination(source_filepath, destination_host, destination_directory, 
             continue  # Check the next ext if it isn't found in this one
         break
 
-    file_date = datetime.fromisoformat(file_header_card)
+    file_date = datetime.strptime(file_header_card, "%Y-%m-%dT%H:%M:%S.%f")
+
     logging.debug(f"Set source file date as {file_date}")
     destination_directory_full = os.path.join(
         destination_directory,
