@@ -187,11 +187,19 @@ class Watcher:
     event_handler : FileSystemEventHandler
         The event handler to use for processing new files.
     canary : callable, optional
-        A function called every `canary_interval` that can raise
+        A function to be called on an interval that can raise
         errors, which will pause the processing queue until it next
         passes without error. Should take no arguments.
     canary_interval : int
-        The interval, in seconds, to run `canary` on.
+        The interval, in seconds, to run `canary` on. Accuracy
+        of this being enforced is limited by SLEEP_INTERVAL.
+    overwrite_unpacked : callable, optional
+        A function called on an interval that will replace unpacked
+        original source files with their packed versions after a
+        delay. Should take no arguments.
+    overwrite_unpacked_interval : int
+        The interval, in seconds, to run `overwrite_unpacked` on.
+        Accuracy of this being enforced is limited by SLEEP_INTERVAL.
 
     Example
     -------
@@ -226,7 +234,16 @@ class Watcher:
         self.__start()
         self.run_canary()
         try:
+            canary_time = time.time()
+            overwrite_unpacked_time = canary_time
             while True:
+                now_time = time.time()
+                if now_time - canary_time > self.canary_interval:
+                    self.run_canary()
+                    canary_time = now_time
+                if now_time - overwrite_unpacked_time > self.overwrite_unpacked_interval:
+                    self.run_overwrite_unpacked()
+                    overwrite_unpacked_time = now_time
                 time.sleep(SLEEP_INTERVAL)
         except KeyboardInterrupt:
             pass
@@ -251,9 +268,6 @@ class Watcher:
         """Start a canary thread to check external resources."""
         if self.canary is None:
             return
-        t = threading.Timer(self.canary_interval, self.run_canary)
-        t.daemon = True
-        t.start()
         logging.info("Running canary")
         # noinspection PyBroadException
         try:
@@ -273,9 +287,7 @@ class Watcher:
         """Start a thread to replace uncompressed files with compressed."""
         if self.overwrite_unpacked is None:
             return
-        t = threading.Timer(self.overwrite_unpacked_interval, self.run_overwrite_unpacked)
-        t.daemon = True
-        t.start()
+        logging.info("Running overwrite_unpacked")
         self.overwrite_unpacked()
 
 
@@ -356,6 +368,8 @@ def main(args):
         help="Minimum time in seconds after which to overwrite a source raw "
         "data file with its compressed, packed version. Set to < 0 to skip.",
     )
+
+    # TODO Add canary_interval and overwrite_unpacked_interval arguments
 
     parser.add_argument(
         "--verbose",
