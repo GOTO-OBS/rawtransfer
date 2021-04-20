@@ -1,3 +1,4 @@
+import inspect
 import logging
 from contextlib import contextmanager, closing
 from functools import wraps
@@ -14,12 +15,25 @@ def with_db_conn():
 
     def wrap(func):
         @wraps(func)
-        def wrapper(db_conn, *args, **kwargs):
+        def wrapper(*args, **kwargs):
+            sig = inspect.signature(func)
+            if "db_conn" not in sig.parameters:
+                raise ValueError(
+                    "Decorator with_db_conn only works on functions with a db_conn argument"
+                )
+            bound_args = sig.bind(*args, **kwargs)
+            bound_args.apply_defaults()
+            db_conn = bound_args.arguments["db_conn"]
+            if db_conn is None:
+                # i.e. we are not using a db connection at all
+                return func(*bound_args.args, **bound_args.kwargs)
+
             if isinstance(db_conn, dict):
-                logging.info("Setting up database connection")
+                logging.debug("Setting up database connection")
                 db_conn = psycopg2.connect(**db_conn)
             with closing(db_conn) as db_conn_:
-                return func(db_conn_, *args, **kwargs)
+                bound_args.arguments["db_conn"] = db_conn_
+                return func(*bound_args.args, **bound_args.kwargs)
 
         return wrapper
 

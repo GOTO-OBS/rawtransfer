@@ -5,7 +5,46 @@ Scripts to be installed at each site and run on a cron-tab schedule to transfer 
 
 ## Installation
 
-TBW
+* Install and setup a python (3.6+) virtual environment:
+    ```bash
+    python -m venv .venv
+    source .venv/bin/activate
+    pip install --upgrade pip
+    ```
+
+* Clone the repo and install requirements:
+    ```bash
+    git clone /path/to/repo
+    pip install -r requirements.txt
+    ```
+
+* Create the file `/etc/systemd/system/raw_transfer.service` with the following contents
+  (replacing place values for the `USER`, filepaths and `[ARGUMENTS]` as approriate):
+
+    ```
+    [Unit]
+    Description=Raw data transfer watcher
+    After=network.target postgresql.service
+    Wants=postgresql.service
+    
+    [Service]
+    User=my_user
+    Environment=PYTHONUNBUFFERED=1
+    Environment=PYTHONPATH=/path/to/raw_transfer
+    Type=simple
+    ExecStart=/bin/bash -ac '. path/to/.venv/bin/activate && python /path/to/raw_transfer/raw_transfer/watcher.py [ARGUMENTS]'
+    Restart=always
+    RestartSec=5s
+    
+    [Install]
+    WantedBy=multi-user.target
+    ```
+
+* Enable and start the systemd service:
+
+    ```bash
+    sudo systemctl enable raw_transfer
+    sudo systemctl start raw_transfer```
 
 ## Requirements
 

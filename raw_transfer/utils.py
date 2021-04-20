@@ -1,0 +1,96 @@
+import logging
+import os
+import shutil
+import subprocess
+
+from raw_transfer.database import with_db_conn, db_curs
+
+
+class FITSFileError(Exception):
+    pass
+
+
+class DatabaseError(Exception):
+    pass
+
+
+class TransferError(Exception):
+    pass
+
+
+def stringify_signature(task_fn, args=None, kwargs=None):
+    """Return a human-readable string of a function call."""
+    args = args or ()
+    kwargs = kwargs or {}
+    task_str = getattr(task_fn, "__name__", "[unknown_callable]")
+    args_str = ", ".join(map(str, args))
+    join_str = ", " if (args_str and kwargs) else ""
+    kwargs_str = ", ".join(f"{name}={value}" for name, value in kwargs.items())
+    return f"{task_str}({args_str}{join_str}{kwargs_str})"
+
+
+def subprocess_run(subproc_args, timeout=None):
+    """Return the return code from a subprocess call and handle error logging."""
+    logging.debug(f"Making subprocess call with args {subproc_args}")
+    r = subprocess.run(
+        subproc_args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout
+    )
+    if r.returncode:
+        logging.error(f"Subprocess call with args {subproc_args} returned code {r.returncode}")
+        logging.error(f"Subprocess stdout: {r.stdout.decode()}")
+        logging.info(f"Subprocess stderr: {r.stderr.decode()}")
+    return r.returncode
+
+
+def split_destination_host(destination):
+    """Splits a ssh-like destination into a host and directory."""
+    if ":" in destination:
+        destination_host, destination_directory = destination.split(":")
+    else:
+        destination_host, destination_directory = False, destination
+    logging.debug(
+        f"Found destination host = {destination_host} and directory = {destination_directory}"
+    )
+    return destination_host, destination_directory
+
+
+def ensure_host_reachable(host, timeout=5):
+    """Raises error if ssh-link cannot be made to host."""
+    logging.debug("Checking host is reachable")
+    retcode = subprocess_run(["ssh", "-o", f"ConnectTimeout={timeout}", host, "exit"])
+    if retcode:
+        raise TransferError(f"Failed to make ssh connection to host {host}")
+    logging.debug("Link connection established")
+
+
+@with_db_conn()
+def ensure_database_reachable(db_conn):
+    logging.debug("Checking database connection")
+    with db_curs(db_conn) as cursor:
+        cursor.execute("select 1")
+
+
+def canary_func(host=None, db_conn=None):
+    """A canary function that will raise errors if remote resource(s) fail"""
+    if host:
+        ensure_host_reachable(host)
+    if db_conn is not None:
+        ensure_database_reachable(db_conn)
+    logging.debug("Canary passed successfully")
+
+
+def overwrite_unpacked_func(source_directory, delaysec):
+    """Replaces the original source files with packed versions after a delay."""
+    search_command = f"find {source_directory} -name '*fits.copied' -mmin +{delaysec/60}"
+    r = subprocess.run(search_command, shell=True, stdout=subprocess.PIPE)
+    copied_filepaths = r.stdout.decode().split()
+    logging.info(f"Found {len(copied_filepaths)} to overwrite")
+    for copied_filepath in copied_filepaths:
+        unpacked_filepath = copied_filepath.rstrip(".copied")
+        packed_filepath = f"{unpacked_filepath}.fz"
+        try:
+            shutil.move(packed_filepath, unpacked_filepath)
+        except FileNotFoundError:
+            logging.warning(f"Tried to moved non-existant file {packed_filepath}")
+        else:
+            os.remove(copied_filepath)

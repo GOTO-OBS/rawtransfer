@@ -5,41 +5,22 @@ import re
 import shutil
 import subprocess
 from datetime import datetime
+from pathlib import Path
 
-import psycopg2 as psycopg2
 from astropy.io import fits
 from psycopg2 import sql
 
 from raw_transfer.database import db_curs, with_db_conn
+from raw_transfer.utils import (
+    subprocess_run,
+    split_destination_host,
+    ensure_host_reachable,
+    FITSFileError,
+    TransferError,
+    DatabaseError,
+)
 
 FILE_PATTERN = r"t(?P<tel>\d+)_r(?P<run>\d+)_ut(?P<ut>\d+).fits"
-
-
-class FITSFileError(Exception):
-    pass
-
-
-class TransferError(Exception):
-    pass
-
-
-def ensure_remote_link(destination_directory, timeout=10):
-    """Raise error if link cannot be made to remote"""
-    # FIXME This if ":".... is very DRY througohut,
-    # FIXME Need to split off remote and dest directory early in transfer_file
-    # FIXME Then can pass around remote host as needed to functions
-    # FIXME probably worth a little helper function to do subprocess calls and raise error as needed w/ logging etc.
-    if ":" in destination_directory:
-        host, filepath_remote = destination_directory.split(":")
-        ssh_args = ["ssh", "-o", f"ConnectTimeout={timeout}", host, "exit"]
-        logging.debug(f"Checking link is possible with call: {' '.join(ssh_args)}")
-        r = subprocess.run(ssh_args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        if r.returncode:
-            logging.error(f"ssh call to check link returned code {r.returncode}")
-            logging.error(r.stdout.decode())
-            logging.info(r.stderr.decode())
-            raise TransferError(f"Failed to make ssh connection to host {host}")
-        logging.debug("Link connection established")
 
 
 def get_mtime_as_datetime(filepath):
@@ -68,19 +49,16 @@ def verify_and_pack_fits(filepath):
     filepath_packed : str
         Newly-packed fits filepath.
     """
-    # FIXME
-    # for executable, action in (["fitsverify", "verifying"], ["fpack", "packing"]):
+    filepath_packed = f"{filepath}.fz"
+    # Remove any potentially left-over existing packed file
+    cleanup_file(False, filepath_packed)
+
     for executable, action in (["fitscheck", "verifying"], ["fpack", "packing"]):
         logging.info(f"{action.capitalize()} fits file {filepath}")
-        logging.debug(f"Making call: {[executable, filepath]}")
-        r = subprocess.run([executable, filepath], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    if r.returncode:
-        logging.error(f"{executable} call returned code {r.returncode}")
-        logging.error(r.stdout.decode())
-        logging.error(r.stderr.decode())
-        raise FITSFileError(f"FITS {action} failed for {filepath}")
+        retcode = subprocess_run([executable, filepath])
+        if retcode:
+            raise FITSFileError(f"FITS {action} failed for {filepath}")
 
-    filepath_packed = f"{filepath}.fz"
     # Maintain the same atime, mtime, permission etc. on the compressed file
     shutil.copystat(filepath, filepath_packed)
     logging.debug(f"{filepath} packed to {filepath_packed}")
@@ -91,52 +69,63 @@ def ensure_transfer_not_exists(db_conn, sha1hash):
     """Raise error if a transfer already exists in database"""
     with db_curs(db_conn) as cursor:
         cursor.execute("select * from transfer where sha1_hash=%s", (sha1hash,))
-        r = cursor.fetchone()
-        if r is not None:
-            logging.error(f"Existing transfer entry found in database: {r[0]}")
-            raise TransferError("Found a transfer matching the same sha1 hash value")
+        result = cursor.fetchone()
+        if result is not None:
+            logging.error(f"Existing transfer sha1 hash found in database: {result[0]}")
+            raise DatabaseError("Found an existing transfer database entry")
     logging.debug(f"No existing transfer found with the sha1 hash {sha1hash}")
 
 
-def setup_destination(filepath, destination_directory, header_card, header_ext):
+def setup_destination(source_filepath, destination_host, destination_directory, header_card):
     """
-    Determine the subfolder at destination and create directories as needed.
+    Return the full filepath destination and create directories as needed.
 
-    Data are transferred following a YYYY/MM/DD directory structure
-    at the destination. The `DATE_OBS` header card is used to
-    assign files in this structure.
-
-    Returns
-    -------
-    filepath_destination : str
-        Filepath describing where file will be transferred to.
+    Data are transferred following a YYYY/MM/DD sub-directory structure
+    at the destination. The value of `header card` is used to assign files
+    locations within this structure.
     """
-    filename = os.path.basename(filepath)
-    file_header = fits.getheader(filepath, header_ext)
-    file_date = datetime.fromisoformat(file_header[header_card])
-    logging.debug(f"Found file date of {file_date}")
-    filepath_destination = os.path.join(
+    filename = os.path.basename(source_filepath)
+    ext = 0
+    while True:
+        try:
+            logging.debug(f"Reading header from extension {ext}")
+            file_header = fits.getheader(source_filepath, ext)
+            file_header_card = None
+        except IndexError:
+            logging.exception(f"Could not find '{header_card}' in any header")
+            raise
+        try:
+            file_header_card = file_header[header_card]
+        except KeyError:
+            ext += 1
+            continue  # Check the next ext if it isn't found in this one
+        break
+
+    file_date = datetime.fromisoformat(file_header_card)
+    logging.debug(f"Set source file date as {file_date}")
+    destination_directory_full = os.path.join(
         destination_directory,
         file_date.strftime("%Y"),
         file_date.strftime("%m"),
         file_date.strftime("%d"),
     )
+    logging.debug(f"Set full destination directory as {destination_directory_full}")
 
-    if ":" in filepath_destination:
-        host, filepath_remote = filepath_destination.split(":")
-        ssh_args = ["ssh", host, "mkdir", "-p", filepath_remote]
-        logging.debug(f"Making remote directories with call: {' '.join(ssh_args)}")
-        r = subprocess.run(ssh_args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        if r.returncode:
-            logging.error(f"ssh call to make directories returned code {r.returncode}")
-            logging.error(r.stdout.decode())
-            logging.info(r.stderr.decode())
-            raise TransferError(f"Failed to make remote filepath {filepath_remote} on host {host}")
+    if destination_host:
+        logging.debug(f"Making remote directories for {destination_directory_full}")
+        retcode = subprocess_run(
+            ["ssh", destination_host, "mkdir", "-p", destination_directory_full]
+        )
+        if retcode:
+            raise TransferError(
+                f"Failed to make remote directories {destination_directory_full} "
+                f"on host {destination_host}"
+            )
     else:
-        logging.debug(f"Making local directories as needed for filepath {filepath_destination}")
-        os.makedirs(filepath_destination, exist_ok=True)
+        logging.debug(f"Making local directories for {destination_directory_full}")
+        os.makedirs(destination_directory_full, exist_ok=True)
 
-    return os.path.join(filepath_destination, filename)
+    return os.path.join(destination_directory_full, filename)
 
 
 def get_data_origin_values(filepath):
@@ -154,32 +143,49 @@ def get_data_origin_values(filepath):
     return file_created_at, tel, run, ut
 
 
-def cleanup_file(filepath):
+def cleanup_file(host, filepath):
     """Remove a (perhaps non-existant) file, locally or over ssh."""
-
-    logging.info(f"Attempting to clean up file {filepath}")
-    if ":" in filepath:
-        host, filepath_remote = filepath.split(":")
-        file_not_exists = subprocess.call(["ssh", host, f"[[ -f {filepath_remote} ]]"])
+    logging.debug("Attempting clean up of any existing file")
+    if host:
+        file_not_exists = subprocess.call(["ssh", host, f"[[ -f {filepath} ]]"])
         if not file_not_exists:  # double the fun
+            logging.info(f"Cleaning up file {filepath} on host {host}")
             for ssh_args in (
-                ["ssh", host, "chmod", "+w", filepath_remote],
-                ["ssh", host, "rm", filepath_remote],
+                ["ssh", host, "chmod", "+w", filepath],
+                ["ssh", host, "rm", filepath],
             ):
-                logging.debug(f"Cleaning up file with call: {' '.join(ssh_args)}")
-                r = subprocess.run(ssh_args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-                if r.returncode:
-                    logging.error(f"Cleanup of file failed")
-                    logging.info(r.stdout.decode())
-                    logging.info(r.stderr.decode())
-                    # FIXME Notify on slack?
-                    break
+                retcode = subprocess_run(ssh_args)
+                if retcode:
+                    raise TransferError(f"Failed to clean up file {filepath} on host {host}")
     else:
         try:
             os.chmod(filepath, 0o664)
             os.remove(filepath)
         except FileNotFoundError:
             pass
+
+
+def copy_file(source, destination_host, destination_filepath, copy_timeout):
+    """Perform an scp copy of a file and attempt to clean up on failure."""
+
+    if destination_host:
+        destination = ":".join([destination_host, destination_filepath])
+    else:
+        destination = destination_filepath
+
+    # The database has already been checked for existing transfers so any
+    # file existing at the destination can be safely cleaned up as it does
+    # not represent a successful transfer.
+    cleanup_file(destination_host, destination_filepath)
+
+    logging.info(f"Copying {source} to {destination}")
+    retcode = subprocess_run(["scp", "-p", source, destination], timeout=copy_timeout)
+    if retcode:
+        cleanup_file(destination_host, destination_filepath)
+        raise TransferError(f"Failed to scp {source} to {destination}")
+    file_transferred_at = datetime.utcnow()
+
+    return file_transferred_at
 
 
 def write_to_database(
@@ -210,36 +216,38 @@ def write_to_database(
         if fetched:
             logging.info(f"Inserted {fetched[0]} into database")
         else:
-            logging.error(f"SQL query did not behave as expected: {query_as_str}")
-            raise psycopg2.DatabaseError("No data returned after attempted insert")
+            logging.error(f"SQL query did not return a value as expected: {query_as_str}")
+            raise DatabaseError("No data returned after attempted insert")
 
 
 @with_db_conn()
-def transfer_file(
-    db_conn, filepath, destination_directory, header_card, header_ext, transfer_timeout
-):
+def transfer_file(source_filepath, destination, header_card, copy_timeout, db_conn=None):
     """
     Transfers a file to a destination and populates a database record.
 
     Parameters
     ----------
-    filepath : str
-        Path of source file to transfer.
-    destination_directory : str
-        Parent directory to transfer the file to. It will be placed into a
-        sub-directory following `YYYY/MM/DD` based on the value of the header
-        card specified by `header_card`.
+    source_filepath : str
+        Filepath of file to transfer. This must be locally accessible.
+    destination : str
+        Destination directory of transfer. Can be an scp-like destination,
+        e.g. `user@host:/path/to/destination`. The presence of ":" is used to
+        indicate the destination is remote - ensure no other ":" characters
+        are in the path, for example. `source` will be transferred into a
+        sub-directory `/path/to/destination/YYYY/MM/DD` based on the datetime
+        stamp of the header card specified by `header_card`.
     header_card : str
-        Name of the header card containing the datetime to use for the file.
-    header_ext : str
-        Name of the hdu extension containing the header.
-    db_conn : psycopg2.extensions.connection or dict
-        The raw transfer database connection or a dictionary of database
-        connection information to create one from. The @with_db_conn will
-        generate the connection (if needed) and close it at the end.
-    transfer_timeout : int
+        Name of the header card containing the datetime to use to organise
+        `source` into a sub-directory. FITS extensions will be read in
+        ascending order until this card is found.
+    copy_timeout : int
         Time, in seconds, to allow for scp file copying to take place, if
         exceeded an error is raised.
+    db_conn : psycopg2.extensions.connection or dict, optional
+        The raw transfer database connection or a dictionary of database
+        connection information to create one from. The @with_db_conn will
+        generate the connection (if needed) and close it at the end. If
+        `None`, no database actions are performed.
 
     Returns
     -------
@@ -254,54 +262,56 @@ def transfer_file(
         if an existing transfer matching the hash of the file is found, or if
         any ssh commands raise unexpected return codes.
     """
-    logging.info(f"Processing {filepath} for transfer")
+    logging.info(f"Processing {source_filepath} for transfer")
 
-    ensure_remote_link(destination_directory)
+    # Determine if we have a remote destination - this dictates the
+    # behaviour of various filesystem operations
+    destination_host, destination_directory = split_destination_host(destination)
+    if destination_host:
+        ensure_host_reachable(destination_host)
 
-    filepath_packed = verify_and_pack_fits(filepath)
+    # Source files are be checked for being valid, and compressed.
+    source_filepath_packed = verify_and_pack_fits(source_filepath)
 
-    sha1hash = sha1sum(filepath_packed)
-    ensure_transfer_not_exists(db_conn, sha1hash)
-
-    # filepath (not filepath_packed) is passed here as we do not
-    # want the packed extension adding to the destination file
-    filepath_destination = setup_destination(
-        filepath, destination_directory, header_card, header_ext
-    )
-
-    # The database has been checked for existing transfers at this
-    # point. So any file existing at the destination can be cleaned
-    # up as it does not represent a successful transfer.
-    cleanup_file(filepath_destination)
-
-    logging.info(f"Copying {filepath_packed} to {filepath_destination}")
-    scp_args = ["scp", "-p", filepath_packed, filepath_destination]
-    logging.debug(f"Making call: {' '.join(scp_args)}")
-    scp = subprocess.Popen(scp_args, stdout=subprocess.PIPE)
-
-    file_created_at, tel, run, ut = get_data_origin_values(filepath)
-
-    # Wait for the scp call to finish before trying to hash the destination file
-    try:
-        stdout, stderr = scp.communicate(timeout=transfer_timeout)
-    except subprocess.TimeoutExpired:
-        logging.error("scp timed out")
-        cleanup_file(filepath_destination)
-        raise
+    if db_conn is not None:
+        # sha1 hashes are the unique signature of a file in the database -
+        # ensure here no existing transfer matches the source file's hash
+        # (i.e. to prevent duplicating)
+        sha1hash = sha1sum(source_filepath_packed)
+        ensure_transfer_not_exists(db_conn, sha1hash)
     else:
-        if scp.returncode:
-            logging.error(f"scp call returned code {scp.returncode}")
-            logging.error(f"STDOUT: {stdout}")
-            logging.error(f"STDERR: {stderr}")
-            cleanup_file(filepath_destination)
-            raise TransferError(f"Failed to scp {filepath_packed} to {filepath_destination}")
-    file_transferred_at = datetime.utcnow()
+        sha1hash = None  # this is not needed without a database
+        logging.debug("Skipping checking database for existing transfer")
 
-    if ":" in filepath_destination:
-        # Store the database filepath by stripping off any remote connection information
-        # such as user of hostname.
-        filepath_destination = filepath_destination.split(":")[1]
-
-    write_to_database(
-        db_conn, sha1hash, file_created_at, file_transferred_at, filepath_destination, tel, run, ut,
+    # Determine the full filepath on the destination file system.
+    # source_filepath (not source_filepath_packed) is passed here as we
+    # do not want the packed extension adding to the destination file
+    destination_filepath = setup_destination(
+        source_filepath, destination_host, destination_directory, header_card
     )
+
+    # Perform the actual copy of the (packed) source file to the destination
+    # This should not leave any lingering partial files - either the
+    # copy is successful or it fails and cleans up
+    file_transferred_at = copy_file(
+        source_filepath_packed, destination_host, destination_filepath, copy_timeout
+    )
+
+    if db_conn is not None:
+        # Determine some relevant values to be stored in the database.
+        file_created_at, tel, run, ut = get_data_origin_values(source_filepath)
+        write_to_database(
+            db_conn,
+            sha1hash,
+            file_created_at,
+            file_transferred_at,
+            destination_filepath,
+            tel,
+            run,
+            ut,
+        )
+    else:
+        logging.debug("Skipping insertion of transfer into database")
+    source_filepath_copied = f"{source_filepath}.copied"
+    logging.info(f"Touching {source_filepath_copied} to signify transfer complete")
+    Path(source_filepath_copied).touch()
