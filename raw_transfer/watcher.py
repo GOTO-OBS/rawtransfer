@@ -143,7 +143,7 @@ class RawDataTransferEventHandler(PatternMatchingEventHandler):
             self.patterns_suffix = [f"*/{p}{self.suffix}" for p in self.pattern]
         else:
             self.patterns_suffix = [f"*/{p}" for p in self.pattern]
-        self.queue = task_queue or TaskQueue(1)
+        self.task_queue = task_queue or TaskQueue(1)
 
         super().__init__(
             patterns=self.patterns_suffix, ignore_directories=True,
@@ -165,7 +165,7 @@ class RawDataTransferEventHandler(PatternMatchingEventHandler):
         # Obtain the filepath of the actual file of interest, in case using a suffix
         filepath = filepath.rstrip(self.suffix or "")
         logging.info(f"Adding processing of {filepath} to task queue")
-        self.queue.add_task(
+        self.task_queue.add_task(
             self.func, filepath,
         )
 
