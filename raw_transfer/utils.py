@@ -91,6 +91,6 @@ def overwrite_unpacked_func(source_directory, delaysec):
         try:
             shutil.move(packed_filepath, unpacked_filepath)
         except FileNotFoundError:
-            logging.warning(f"Tried to moved non-existant file {packed_filepath}")
+            logging.warning(f"Tried to move non-existant file {packed_filepath}")
         else:
             os.remove(copied_filepath)
