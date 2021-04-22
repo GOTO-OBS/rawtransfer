@@ -361,6 +361,19 @@ def main(args):
     )
 
     parser.add_argument(
+        "--ssh-controlmaster",
+        "-sshcm",
+        action="store_true",
+        help="Whether to use ssh ControlMaster to multiplex the connection "
+        "for short operations. The scp call to copy the files will not "
+        "use multiplexing even if this option is set - a single "
+        "connection may be rate-limited and higher throughput can be "
+        "achieved with multiple connections. If you wish to use "
+        "multiplexing for all connections, please specify it in your "
+        "~/.ssh/config file instead.",
+    )
+
+    parser.add_argument(
         "--canary-interval",
         "-ci",
         type=int,
@@ -376,8 +389,6 @@ def main(args):
         help="Minimum time in seconds after which to overwrite a source raw "
         "data file with its compressed, packed version. Set to < 0 to skip.",
     )
-
-    # TODO Add canary_interval and overwrite_unpacked_interval arguments
 
     parser.add_argument(
         "--verbose",
@@ -416,6 +427,7 @@ def main(args):
         header_card=args_dict["header_card"],
         copy_timeout=args_dict["copy_timeout"],
         db_conn=db_conn_info,
+        ssh_controlmaster=args_dict["ssh_controlmaster"],
     )
     str_sig = utils.stringify_signature(transfer.transfer_file, kwargs=partial_kwargs)
     logging.info(f"Generating partial transfer file function with signature {str_sig}")
@@ -427,7 +439,13 @@ def main(args):
     destination_host, _ = utils.split_destination_host(args_dict["destination"])
     if destination_host or db_conn_info is not None:
         canary = functools.update_wrapper(
-            functools.partial(utils.canary_func, destination_host, db_conn_info), utils.canary_func
+            functools.partial(
+                utils.canary_func,
+                host=destination_host,
+                db_conn=db_conn_info,
+                ssh_controlmaster=args_dict["ssh_controlmaster"],
+            ),
+            utils.canary_func,
         )
     else:
         canary = None
@@ -438,8 +456,8 @@ def main(args):
         overwrite_unpacked = functools.update_wrapper(
             functools.partial(
                 utils.overwrite_unpacked_func,
-                args_dict["source_directory"],
-                args_dict["overwrite_delay"],
+                source_directory=args_dict["source_directory"],
+                delaysec=args_dict["overwrite_delay"],
             ),
             utils.overwrite_unpacked_func,
         )

@@ -29,6 +29,21 @@ def stringify_signature(task_fn, args=None, kwargs=None):
     return f"{task_str}({args_str}{join_str}{kwargs_str})"
 
 
+def ssh_command(controlmaster):
+    """Return list of arguments to call ssh, including controlmaster as required"""
+    if not controlmaster:
+        return ["ssh"]
+    return [
+        "ssh",
+        "-o",
+        "ControlMaster=auto",
+        "-o",
+        "ControlPersist=5m",
+        "-o",
+        "ControlPath=/tmp/%r@%h:%p",
+    ]
+
+
 def subprocess_run(subproc_args, timeout=None):
     """Return the return code from a subprocess call and handle error logging."""
     logging.debug(f"Making subprocess call with args {subproc_args}")
@@ -54,10 +69,12 @@ def split_destination_host(destination):
     return destination_host, destination_directory
 
 
-def ensure_host_reachable(host, timeout=5):
+def ensure_host_reachable(host, ssh_controlmaster=True, timeout=5):
     """Raises error if ssh-link cannot be made to host."""
     logging.debug("Checking host is reachable")
-    retcode = subprocess_run(["ssh", "-o", f"ConnectTimeout={timeout}", host, "exit"])
+    retcode = subprocess_run(
+        ssh_command(ssh_controlmaster) + ["-o", f"ConnectTimeout={timeout}", host, "exit"]
+    )
     if retcode:
         raise TransferError(f"Failed to make ssh connection to host {host}")
     logging.debug("Link connection established")
@@ -70,10 +87,10 @@ def ensure_database_reachable(db_conn):
         cursor.execute("select 1")
 
 
-def canary_func(host=None, db_conn=None):
+def canary_func(host=None, db_conn=None, ssh_controlmaster=True):
     """A canary function that will raise errors if remote resource(s) fail"""
     if host:
-        ensure_host_reachable(host)
+        ensure_host_reachable(host, ssh_controlmaster=ssh_controlmaster)
     if db_conn is not None:
         ensure_database_reachable(db_conn)
     logging.debug("Canary passed successfully")

@@ -18,6 +18,7 @@ from raw_transfer.utils import (
     FITSFileError,
     TransferError,
     DatabaseError,
+    ssh_command,
 )
 
 FILE_PATTERN = r"t(?P<tel>\d+)_r(?P<run>\d+)_ut(?P<ut>\d+).fits"
@@ -76,7 +77,9 @@ def ensure_transfer_not_exists(db_conn, sha1hash):
     logging.debug(f"No existing transfer found with the sha1 hash {sha1hash}")
 
 
-def setup_destination(source_filepath, destination_host, destination_directory, header_card):
+def setup_destination(
+    source_filepath, destination_host, destination_directory, header_card, ssh_controlmaster=True
+):
     """
     Return the full filepath destination and create directories as needed.
 
@@ -115,7 +118,8 @@ def setup_destination(source_filepath, destination_host, destination_directory, 
     if destination_host:
         logging.debug(f"Making remote directories for {destination_directory_full}")
         retcode = subprocess_run(
-            ["ssh", destination_host, "mkdir", "-p", destination_directory_full]
+            ssh_command(ssh_controlmaster)
+            + [destination_host, "mkdir", "-p", destination_directory_full]
         )
         if retcode:
             raise TransferError(
@@ -144,16 +148,17 @@ def get_data_origin_values(filepath):
     return file_created_at, tel, run, ut
 
 
-def cleanup_file(host, filepath):
+def cleanup_file(host, filepath, ssh_controlmaster=True):
     """Remove a (perhaps non-existant) file, locally or over ssh."""
     logging.debug("Attempting clean up of any existing file")
+    ssh_cmd = ssh_command(ssh_controlmaster)
     if host:
-        file_not_exists = subprocess.call(["ssh", host, f"[[ -f {filepath} ]]"])
+        file_not_exists = subprocess.call(ssh_cmd + [host, f"[[ -f {filepath} ]]"])
         if not file_not_exists:  # double the fun
             logging.info(f"Cleaning up file {filepath} on host {host}")
             for ssh_args in (
-                ["ssh", host, "chmod", "+w", filepath],
-                ["ssh", host, "rm", filepath],
+                ssh_cmd + [host, "chmod", "+w", filepath],
+                ssh_cmd + [host, "rm", filepath],
             ):
                 retcode = subprocess_run(ssh_args)
                 if retcode:
@@ -222,7 +227,9 @@ def write_to_database(
 
 
 @with_db_conn()
-def transfer_file(source_filepath, destination, header_card, copy_timeout, db_conn=None):
+def transfer_file(
+    source_filepath, destination, header_card, copy_timeout, db_conn=None, ssh_controlmaster=True
+):
     """
     Transfers a file to a destination and populates a database record.
 
@@ -249,6 +256,8 @@ def transfer_file(source_filepath, destination, header_card, copy_timeout, db_co
         connection information to create one from. The @with_db_conn will
         generate the connection (if needed) and close it at the end. If
         `None`, no database actions are performed.
+    ssh_controlmaster : boolean
+        Whether to multiplex a connection for use by short remote operations.
 
     Returns
     -------
@@ -269,7 +278,7 @@ def transfer_file(source_filepath, destination, header_card, copy_timeout, db_co
     # behaviour of various filesystem operations
     destination_host, destination_directory = split_destination_host(destination)
     if destination_host:
-        ensure_host_reachable(destination_host)
+        ensure_host_reachable(destination_host, ssh_controlmaster)
 
     # Source files are be checked for being valid, and compressed.
     source_filepath_packed = verify_and_pack_fits(source_filepath)
@@ -288,7 +297,7 @@ def transfer_file(source_filepath, destination, header_card, copy_timeout, db_co
     # source_filepath (not source_filepath_packed) is passed here as we
     # do not want the packed extension adding to the destination file
     destination_filepath = setup_destination(
-        source_filepath, destination_host, destination_directory, header_card
+        source_filepath, destination_host, destination_directory, header_card, ssh_controlmaster
     )
 
     # Perform the actual copy of the (packed) source file to the destination
