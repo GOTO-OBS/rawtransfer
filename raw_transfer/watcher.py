@@ -429,7 +429,7 @@ def main(args):
 
     if args_dict["logfile"] is not None:
         fh = handlers.TimedRotatingFileHandler(
-            args_dict["logfile"], when="m", interval=1, backupCount=9, utc=True,
+            args_dict["logfile"], when="d", interval=1, backupCount=9, utc=True,
         )
         fh.setFormatter(fmt)
         logger.addHandler(fh)
