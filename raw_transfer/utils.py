@@ -5,6 +5,8 @@ import subprocess
 
 from raw_transfer.database import with_db_conn, db_curs
 
+logger = logging.getLogger(__name__)
+
 
 class FITSFileError(Exception):
     pass
@@ -46,14 +48,14 @@ def ssh_command(controlmaster):
 
 def subprocess_run(subproc_args, timeout=None):
     """Return the return code from a subprocess call and handle error logging."""
-    logging.debug(f"Making subprocess call with args {subproc_args}")
+    logger.debug(f"Making subprocess call with args {subproc_args}")
     r = subprocess.run(
         subproc_args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout
     )
     if r.returncode:
-        logging.error(f"Subprocess call with args {subproc_args} returned code {r.returncode}")
-        logging.error(f"Subprocess stdout: {r.stdout.decode()}")
-        logging.info(f"Subprocess stderr: {r.stderr.decode()}")
+        logger.error(f"Subprocess call with args {subproc_args} returned code {r.returncode}")
+        logger.error(f"Subprocess stdout: {r.stdout.decode()}")
+        logger.info(f"Subprocess stderr: {r.stderr.decode()}")
     return r.returncode
 
 
@@ -63,7 +65,7 @@ def split_destination_host(destination):
         destination_host, destination_directory = destination.split(":")
     else:
         destination_host, destination_directory = False, destination
-    logging.debug(
+    logger.debug(
         f"Found destination host = {destination_host} and directory = {destination_directory}"
     )
     return destination_host, destination_directory
@@ -71,18 +73,18 @@ def split_destination_host(destination):
 
 def ensure_host_reachable(host, ssh_controlmaster=True, timeout=5):
     """Raises error if ssh-link cannot be made to host."""
-    logging.debug("Checking host is reachable")
+    logger.debug("Checking host is reachable")
     retcode = subprocess_run(
         ssh_command(ssh_controlmaster) + ["-o", f"ConnectTimeout={timeout}", host, "exit"]
     )
     if retcode:
         raise TransferError(f"Failed to make ssh connection to host {host}")
-    logging.debug("Link connection established")
+    logger.debug("Link connection established")
 
 
 @with_db_conn()
 def ensure_database_reachable(db_conn):
-    logging.debug("Checking database connection")
+    logger.debug("Checking database connection")
     with db_curs(db_conn) as cursor:
         cursor.execute("select 1")
 
@@ -93,7 +95,7 @@ def canary_func(host=None, db_conn=None, ssh_controlmaster=True):
         ensure_host_reachable(host, ssh_controlmaster=ssh_controlmaster)
     if db_conn is not None:
         ensure_database_reachable(db_conn)
-    logging.debug("Canary passed successfully")
+    logger.debug("Canary passed successfully")
 
 
 def overwrite_unpacked_func(source_directory, delaysec):
@@ -101,13 +103,13 @@ def overwrite_unpacked_func(source_directory, delaysec):
     search_command = f"find {source_directory} -name '*fits.copied' -mmin +{delaysec/60}"
     r = subprocess.run(search_command, shell=True, stdout=subprocess.PIPE)
     copied_filepaths = r.stdout.decode().split()
-    logging.info(f"Found {len(copied_filepaths)} to overwrite")
+    logger.info(f"Found {len(copied_filepaths)} to overwrite")
     for copied_filepath in copied_filepaths:
         unpacked_filepath = copied_filepath.rstrip(".copied")
         packed_filepath = f"{unpacked_filepath}.fz"
         try:
             shutil.move(packed_filepath, unpacked_filepath)
         except FileNotFoundError:
-            logging.warning(f"Tried to move non-existant file {packed_filepath}")
+            logger.warning(f"Tried to move non-existant file {packed_filepath}")
         else:
             os.remove(copied_filepath)

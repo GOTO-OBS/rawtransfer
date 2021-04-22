@@ -12,6 +12,7 @@ import queue
 import sys
 import threading
 import time
+from logging import handlers
 from typing import Optional
 
 from watchdog.events import PatternMatchingEventHandler
@@ -20,6 +21,8 @@ from watchdog.observers.polling import PollingObserver
 from raw_transfer import transfer
 from raw_transfer import utils
 from raw_transfer.utils import TransferError
+
+logger = logging.getLogger("raw_transfer.watcher")
 
 SLEEP_INTERVAL = 3
 
@@ -43,7 +46,7 @@ class TaskQueue(queue.Queue):
 
     def __init__(self, num_workers: int, exception_callback: Optional[callable] = None):
         super().__init__()
-        logging.info(f"Starting TaskQueue with {num_workers} workers")
+        logger.info(f"Starting TaskQueue with {num_workers} workers")
         self.num_workers = num_workers
         self.exception_callback = exception_callback
 
@@ -53,12 +56,12 @@ class TaskQueue(queue.Queue):
 
     def pause(self):
         if not self._is_paused:
-            logging.info("Pausing task queue")
+            logger.info("Pausing task queue")
             self._is_paused = True
 
     def resume(self):
         if self._is_paused:
-            logging.info("Resuming task queue")
+            logger.info("Resuming task queue")
             self._is_paused = False
 
     def wait_for_resume(self):
@@ -75,13 +78,13 @@ class TaskQueue(queue.Queue):
             self.spawn_thread()
 
     def spawn_thread(self):
-        logging.info(f"Starting thread")
+        logger.info(f"Starting thread")
         t = threading.Thread(target=self.worker)
         t.daemon = True
         t.start()
 
     def worker(self):
-        logging.info("Thread started")
+        logger.info("Thread started")
         while True:
             self.wait_for_resume()
             # Purposefully timeout so that we have a chance to return to the
@@ -91,18 +94,18 @@ class TaskQueue(queue.Queue):
                 task_fn, args, kwargs = self.get(timeout=SLEEP_INTERVAL)
             except queue.Empty:
                 continue
-            logging.info(f"Calling {utils.stringify_signature(task_fn, args, kwargs)}")
+            logger.info(f"Calling {utils.stringify_signature(task_fn, args, kwargs)}")
             # noinspection PyBroadException
             try:
                 task_fn(*args, **kwargs)
             except TransferError:
-                logging.error("Got TransferError from task - cautiously pausing the task queue")
+                logger.error("Got TransferError from task - cautiously pausing the task queue")
                 self.pause()
-                logging.info("Re-adding task to queue")
+                logger.info("Re-adding task to queue")
                 self.add_task(task_fn, args, kwargs)
             except Exception:
                 message = f"Got an exception while running {utils.stringify_signature(task_fn, args, kwargs)}"
-                logging.exception(message)
+                logger.exception(message)
                 # TODO self.exception_callback(message, exception)
             finally:
                 self.task_done()
@@ -132,7 +135,7 @@ class RawDataTransferEventHandler(PatternMatchingEventHandler):
     """
 
     def __init__(self, pattern, func, suffix=None, task_queue=None):
-        logging.info(
+        logger.info(
             f"Starting RawDataTransferEventHandler with {pattern} patterns and {suffix} suffix"
         )
 
@@ -150,7 +153,7 @@ class RawDataTransferEventHandler(PatternMatchingEventHandler):
         )
 
     def on_created(self, event):
-        logging.info(f"File {event.src_path} was created")
+        logger.info(f"File {event.src_path} was created")
         if self.suffix is None:
             # File creation signal could be sent before transfer is complete
             file_size = -1
@@ -158,13 +161,13 @@ class RawDataTransferEventHandler(PatternMatchingEventHandler):
             while file_size != new_file_size:
                 file_size = new_file_size
                 time.sleep(0.05)
-            logging.info(f"File {event.src_path} transfer appears to be complete")
+            logger.info(f"File {event.src_path} transfer appears to be complete")
         self.process(event.src_path)
 
     def process(self, filepath):
         # Obtain the filepath of the actual file of interest, in case using a suffix
         filepath = filepath.rstrip(self.suffix or "")
-        logging.info(f"Adding processing of {filepath} to task queue")
+        logger.info(f"Adding processing of {filepath} to task queue")
         self.task_queue.add_task(
             self.func, filepath,
         )
@@ -217,7 +220,7 @@ class Watcher:
         overwrite_unpacked=None,
         overwrite_unpacked_interval=300,
     ):
-        logging.info(f"Starting Watcher with directory {directory}")
+        logger.info(f"Starting Watcher with directory {directory}")
         self.directory = directory
         self.event_handler = event_handler
         self.task_queue = self.event_handler.task_queue
@@ -226,7 +229,7 @@ class Watcher:
         self.overwrite_unpacked = overwrite_unpacked
         self.overwrite_unpacked_interval = overwrite_unpacked_interval
 
-        self._notification_sent = False
+        self._canary_success = True
 
         self.__event_observer = PollingObserver()
 
@@ -251,14 +254,14 @@ class Watcher:
             self.__stop()
 
     def __start(self):
-        logging.info(
+        logger.info(
             f"Watching {self.directory} for new files matching {self.event_handler.patterns_suffix}"
         )
         self.__event_observer.schedule(self.event_handler, self.directory, recursive=True)
         self.__event_observer.start()
 
     def __stop(self):
-        logging.info(
+        logger.info(
             f"Stopping watching {self.directory} for new files matching {self.event_handler.patterns_suffix}"
         )
         self.__event_observer.stop()
@@ -268,26 +271,30 @@ class Watcher:
         """Start a canary thread to check external resources."""
         if self.canary is None:
             return
-        logging.info("Running canary")
+        logger.debug("Running canary")
         # noinspection PyBroadException
         try:
             self.canary()
         except Exception:  # as exc
-            logging.exception("Canary raised exception")
+            logger.exception("Canary raised exception")
             self.task_queue.pause()
-            if not self._notification_sent:
+            if self._canary_success:  # i.e. newly failing
                 # TODO self.send_notification
-                self._notification_sent = True  # to stop repeated notification
+                pass
+            self._canary_success = False
         else:
+            logger.debug("Canary passed successfully")
             self.task_queue.resume()
-            # Any future exceptions should be notified
-            self._notification_sent = False
+            if not self._canary_success:  # i.e. newly successful
+                # TODO self.send_notification
+                pass
+            self._canary_success = True
 
     def run_overwrite_unpacked(self):
         """Start a thread to replace uncompressed files with compressed."""
         if self.overwrite_unpacked is None:
             return
-        logging.info("Running overwrite_unpacked")
+        logger.info("Running overwrite_unpacked")
         self.overwrite_unpacked()
 
 
@@ -391,6 +398,15 @@ def main(args):
     )
 
     parser.add_argument(
+        "--logfile",
+        "-l",
+        type=str,
+        default=None,
+        help="Base filepath of a rotating set of log files. Logs roll over"
+        "at midnight UTC and are kept for 10 days.",
+    )
+
+    parser.add_argument(
         "--verbose",
         "-v",
         action="count",
@@ -404,8 +420,19 @@ def main(args):
     # Set up logging
     log_levels = [logging.WARNING, logging.INFO, logging.DEBUG]
     log_level = log_levels[min(len(log_levels) - 1, args_dict["verbose"])]
-    fmt = "%(asctime)s - %(name)s - %(levelname)s - %(threadName)s - %(message)s"
-    logging.basicConfig(format=fmt, level=log_level)
+    fmt = logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(threadName)s - %(message)s")
+
+    logger.setLevel(log_level)
+    sh = logging.StreamHandler()
+    sh.setFormatter(fmt)
+    logger.addHandler(sh)
+
+    if args_dict["logfile"] is not None:
+        fh = handlers.TimedRotatingFileHandler(
+            args_dict["logfile"], when="m", interval=1, backupCount=9, utc=True,
+        )
+        fh.setFormatter(fmt)
+        logger.addHandler(fh)
 
     # Set up and test transfer database connection if needed
     host = args_dict["db_host"]
@@ -414,9 +441,9 @@ def main(args):
     port = args_dict["db_port"]
     if any((host, dbname, user, port)):
         db_conn_info = dict(host=host, dbname=dbname, user=user, port=port)
-        logging.info(f"Using transfer database connection {db_conn_info}")
+        logger.info(f"Using transfer database connection {db_conn_info}")
     else:
-        logging.info("Not using a transfer database")
+        logger.info("Not using a transfer database")
         db_conn_info = None
 
     # Create a partial signature to the processing function, by filling in
@@ -430,7 +457,7 @@ def main(args):
         ssh_controlmaster=args_dict["ssh_controlmaster"],
     )
     str_sig = utils.stringify_signature(transfer.transfer_file, kwargs=partial_kwargs)
-    logging.info(f"Generating partial transfer file function with signature {str_sig}")
+    logger.info(f"Generating partial transfer file function with signature {str_sig}")
     transfer_file_partial = functools.update_wrapper(
         functools.partial(transfer.transfer_file, **partial_kwargs), transfer.transfer_file
     )

@@ -5,6 +5,8 @@ from functools import wraps
 
 import psycopg2 as psycopg2
 
+logger = logging.getLogger(__name__)
+
 
 def with_db_conn():
     """
@@ -29,7 +31,7 @@ def with_db_conn():
                 return func(*bound_args.args, **bound_args.kwargs)
 
             if isinstance(db_conn, dict):
-                logging.debug("Setting up database connection")
+                logger.debug("Setting up database connection")
                 db_conn = psycopg2.connect(**db_conn)
             with closing(db_conn) as db_conn_:
                 bound_args.arguments["db_conn"] = db_conn_

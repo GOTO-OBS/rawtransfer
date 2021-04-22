@@ -21,6 +21,8 @@ from raw_transfer.utils import (
     ssh_command,
 )
 
+logger = logging.getLogger(__name__)
+
 FILE_PATTERN = r"t(?P<tel>\d+)_r(?P<run>\d+)_ut(?P<ut>\d+).fits"
 
 
@@ -37,7 +39,7 @@ def sha1sum(filepath, blocksize=65536 * 10):
         for block in iter(lambda: f.read(blocksize), b""):
             _hash.update(block)
     sha1hash = _hash.hexdigest()
-    logging.debug(f"{filepath} sha1_hash = {sha1hash}")
+    logger.debug(f"{filepath} sha1_hash = {sha1hash}")
     return sha1hash
 
 
@@ -55,14 +57,14 @@ def verify_and_pack_fits(filepath):
     cleanup_file(False, filepath_packed)
 
     for executable, action in ([["fitscheck", "-i"], "verifying"], [["fpack"], "packing"]):
-        logging.info(f"{action.capitalize()} fits file {filepath}")
+        logger.info(f"{action.capitalize()} fits file {filepath}")
         retcode = subprocess_run([*executable, filepath])
         if retcode:
             raise FITSFileError(f"FITS {action} failed for {filepath}")
 
     # Maintain the same atime, mtime, permission etc. on the compressed file
     shutil.copystat(filepath, filepath_packed)
-    logging.debug(f"{filepath} packed to {filepath_packed}")
+    logger.debug(f"{filepath} packed to {filepath_packed}")
     return filepath_packed
 
 
@@ -72,9 +74,9 @@ def ensure_transfer_not_exists(db_conn, sha1hash):
         cursor.execute("select * from transfer where sha1_hash=%s", (sha1hash,))
         result = cursor.fetchone()
         if result is not None:
-            logging.error(f"Existing transfer sha1 hash found in database: {result[0]}")
+            logger.error(f"Existing transfer sha1 hash found in database: {result[0]}")
             raise DatabaseError("Found an existing transfer database entry")
-    logging.debug(f"No existing transfer found with the sha1 hash {sha1hash}")
+    logger.debug(f"No existing transfer found with the sha1 hash {sha1hash}")
 
 
 def setup_destination(
@@ -91,11 +93,11 @@ def setup_destination(
     ext = 0
     while True:
         try:
-            logging.debug(f"Reading header from extension {ext}")
+            logger.debug(f"Reading header from extension {ext}")
             file_header = fits.getheader(source_filepath, ext)
             file_header_card = None
         except IndexError:
-            logging.exception(f"Could not find '{header_card}' in any header")
+            logger.exception(f"Could not find '{header_card}' in any header")
             raise
         try:
             file_header_card = file_header[header_card]
@@ -106,17 +108,17 @@ def setup_destination(
 
     file_date = datetime.strptime(file_header_card, "%Y-%m-%dT%H:%M:%S.%f")
 
-    logging.debug(f"Set source file date as {file_date}")
+    logger.debug(f"Set source file date as {file_date}")
     destination_directory_full = os.path.join(
         destination_directory,
         file_date.strftime("%Y"),
         file_date.strftime("%m"),
         file_date.strftime("%d"),
     )
-    logging.debug(f"Set full destination directory as {destination_directory_full}")
+    logger.debug(f"Set full destination directory as {destination_directory_full}")
 
     if destination_host:
-        logging.debug(f"Making remote directories for {destination_directory_full}")
+        logger.debug(f"Making remote directories for {destination_directory_full}")
         retcode = subprocess_run(
             ssh_command(ssh_controlmaster)
             + [destination_host, "mkdir", "-p", destination_directory_full]
@@ -127,7 +129,7 @@ def setup_destination(
                 f"on host {destination_host}"
             )
     else:
-        logging.debug(f"Making local directories for {destination_directory_full}")
+        logger.debug(f"Making local directories for {destination_directory_full}")
         os.makedirs(destination_directory_full, exist_ok=True)
 
     return os.path.join(destination_directory_full, filename)
@@ -142,7 +144,7 @@ def get_data_origin_values(filepath):
     run = int(match.group("run"))
     ut = int(match.group("ut"))
 
-    logging.debug(
+    logger.debug(
         f"Found file_created_at={file_created_at}, tel={tel}, run={run}, ut={ut} for {filepath}"
     )
     return file_created_at, tel, run, ut
@@ -150,12 +152,12 @@ def get_data_origin_values(filepath):
 
 def cleanup_file(host, filepath, ssh_controlmaster=True):
     """Remove a (perhaps non-existant) file, locally or over ssh."""
-    logging.debug("Attempting clean up of any existing file")
+    logger.debug("Attempting clean up of any existing file")
     ssh_cmd = ssh_command(ssh_controlmaster)
     if host:
         file_not_exists = subprocess.call(ssh_cmd + [host, f"[[ -f {filepath} ]]"])
         if not file_not_exists:  # double the fun
-            logging.info(f"Cleaning up file {filepath} on host {host}")
+            logger.info(f"Cleaning up file {filepath} on host {host}")
             for ssh_args in (
                 ssh_cmd + [host, "chmod", "+w", filepath],
                 ssh_cmd + [host, "rm", filepath],
@@ -184,7 +186,7 @@ def copy_file(source, destination_host, destination_filepath, copy_timeout):
     # not represent a successful transfer.
     cleanup_file(destination_host, destination_filepath)
 
-    logging.info(f"Copying {source} to {destination}")
+    logger.info(f"Copying {source} to {destination}")
     retcode = subprocess_run(["scp", "-p", source, destination], timeout=copy_timeout)
     if retcode:
         cleanup_file(destination_host, destination_filepath)
@@ -216,13 +218,13 @@ def write_to_database(
             ut,
         )
         query_as_str = "  ".join(str(cursor.mogrify(query, params)).split())
-        logging.debug(f"Running SQL query: {query_as_str}")
+        logger.debug(f"Running SQL query: {query_as_str}")
         cursor.execute(query, params)
         fetched = cursor.fetchone()
         if fetched:
-            logging.info(f"Inserted {fetched[0]} into database")
+            logger.info(f"Inserted {fetched[0]} into database")
         else:
-            logging.error(f"SQL query did not return a value as expected: {query_as_str}")
+            logger.error(f"SQL query did not return a value as expected: {query_as_str}")
             raise DatabaseError("No data returned after attempted insert")
 
 
@@ -272,7 +274,7 @@ def transfer_file(
         if an existing transfer matching the hash of the file is found, or if
         any ssh commands raise unexpected return codes.
     """
-    logging.info(f"Processing {source_filepath} for transfer")
+    logger.info(f"Processing {source_filepath} for transfer")
 
     # Determine if we have a remote destination - this dictates the
     # behaviour of various filesystem operations
@@ -291,7 +293,7 @@ def transfer_file(
         ensure_transfer_not_exists(db_conn, sha1hash)
     else:
         sha1hash = None  # this is not needed without a database
-        logging.debug("Skipping checking database for existing transfer")
+        logger.debug("Skipping checking database for existing transfer")
 
     # Determine the full filepath on the destination file system.
     # source_filepath (not source_filepath_packed) is passed here as we
@@ -321,7 +323,7 @@ def transfer_file(
             ut,
         )
     else:
-        logging.debug("Skipping insertion of transfer into database")
+        logger.debug("Skipping insertion of transfer into database")
     source_filepath_copied = f"{source_filepath}.copied"
-    logging.info(f"Touching {source_filepath_copied} to signify transfer complete")
+    logger.info(f"Touching {source_filepath_copied} to signify transfer complete")
     Path(source_filepath_copied).touch()
