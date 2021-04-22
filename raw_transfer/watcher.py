@@ -361,6 +361,14 @@ def main(args):
     )
 
     parser.add_argument(
+        "--canary-interval",
+        "-ci",
+        type=int,
+        default=15,
+        help="Interval at which to run canary for checking remote resources" "are accessible.",
+    )
+
+    parser.add_argument(
         "--overwrite-delay",
         "-od",
         type=int,
@@ -449,6 +457,7 @@ def main(args):
         directory=args_dict["source_directory"],
         event_handler=e,
         canary=canary,
+        canary_interval=args_dict["canary_interval"],
         overwrite_unpacked=overwrite_unpacked,
     )
     # Starts an infinite loop to monitor the directory
