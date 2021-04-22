@@ -101,7 +101,11 @@ def canary_func(host=None, db_conn=None, ssh_controlmaster=True):
 def overwrite_unpacked_func(source_directory, delaysec):
     """Replaces the original source files with packed versions after a delay."""
     search_command = f"find {source_directory} -name '*fits.copied' -mmin +{delaysec/60}"
-    r = subprocess.run(search_command, shell=True, stdout=subprocess.PIPE)
+    try:
+        r = subprocess.run(search_command, shell=True, stdout=subprocess.PIPE, timeout=30)
+    except subprocess.TimeoutExpired:
+        logger.warning("Timed out while searching for files to overwrite unpacked")
+        return
     copied_filepaths = r.stdout.decode().split()
     logger.info(f"Found {len(copied_filepaths)} to overwrite")
     for copied_filepath in copied_filepaths:
