@@ -54,9 +54,9 @@ def verify_and_pack_fits(filepath):
     # Remove any potentially left-over existing packed file
     cleanup_file(False, filepath_packed)
 
-    for executable, action in (["fitscheck", "verifying"], ["fpack", "packing"]):
+    for executable, action in ([["fitscheck", "-i"], "verifying"], [["fpack"], "packing"]):
         logging.info(f"{action.capitalize()} fits file {filepath}")
-        retcode = subprocess_run([executable, filepath])
+        retcode = subprocess_run([*executable, filepath])
         if retcode:
             raise FITSFileError(f"FITS {action} failed for {filepath}")
 
