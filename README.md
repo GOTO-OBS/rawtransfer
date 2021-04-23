@@ -75,7 +75,7 @@ ExecStart=/bin/bash '. /home/goto/rawtransfer/.venv/bin/activate && \
                  --ssh-controlmaster \
                  --canary-interval 15 \
                  --overwrite-delay 300 \
-                 --logfile /var/log/raw_transfer/raw_transfer.log \
+                 --logfile /var/log/rawtransfer/rawtransfer.log \
                  --verbose'
 Restart=always
 RestartSec=5s
