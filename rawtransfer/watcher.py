@@ -403,7 +403,8 @@ def main(args=None):
         type=str,
         default=None,
         help="Base filepath of a rotating set of log files. Logs roll over"
-        "at midnight UTC and are kept for 10 days.",
+        "at midnight UTC and are kept for 10 days. The logfile will always "
+        "have DEBUG verbosity.",
     )
 
     parser.add_argument(
@@ -411,8 +412,8 @@ def main(args=None):
         "-v",
         action="count",
         default=0,
-        help="Increase the verbosity of logging. `-v` for INFO messages, "
-        "`-vv` for DEBUG. Default is WARNING.",
+        help="Increase the verbosity of console/stream logging. `-v` for "
+        "INFO messages, `-vv` for DEBUG. Default is WARNING.",
     )
 
     args_dict = vars(parser.parse_args(args))
@@ -422,9 +423,10 @@ def main(args=None):
     log_level = log_levels[min(len(log_levels) - 1, args_dict["verbose"])]
     fmt = logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(threadName)s - %(message)s")
 
-    logger.setLevel(log_level)
+    logger.setLevel(logging.DEBUG if args_dict["logfile"] else log_level)
     sh = logging.StreamHandler()
     sh.setFormatter(fmt)
+    sh.setLevel(log_level)
     logger.addHandler(sh)
 
     if args_dict["logfile"] is not None:
@@ -432,6 +434,7 @@ def main(args=None):
             args_dict["logfile"], when="d", interval=1, backupCount=9, utc=True,
         )
         fh.setFormatter(fmt)
+        fh.setLevel(logging.DEBUG)
         logger.addHandler(fh)
 
     # Set up and test transfer database connection if needed
