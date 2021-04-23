@@ -1,7 +1,10 @@
+import json
 import logging
 import os
 import shutil
 import subprocess
+
+import requests as requests
 
 from rawtransfer.database import with_db_conn, db_curs
 
@@ -117,3 +120,34 @@ def overwrite_unpacked_func(source_directory, delaysec):
             logger.warning(f"Tried to move non-existant file {packed_filepath}")
         else:
             os.remove(copied_filepath)
+
+
+def slack_notify_canary(webhook_url, duration):
+    """Send a slack alert indicated the canary has revived"""
+    logger.debug("Sending Slack notification about canary")
+    slack_payload = {
+        "blocks": [
+            {
+                "type": "section",
+                "text": {
+                    "type": "mrkdwn",
+                    "text": "  :heavy_exclamation_mark: Canary has been revived :hatched_chick:",
+                },
+            },
+            {
+                "type": "section",
+                "text": {
+                    "type": "mrkdwn",
+                    "text": f"At least one remote resource has been inaccessible since approximately {duration} .",
+                },
+            },
+        ]
+    }
+    response = requests.post(
+        webhook_url, data=json.dumps(slack_payload), headers={"Content-Type": "application/json"}
+    )
+    if response.status_code != 200:
+        logger.exception(
+            f"Sending slack notification failed with status code: {response.status_code}, error message:"
+            f" {response.text}"
+        )

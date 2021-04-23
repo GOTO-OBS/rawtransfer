@@ -15,6 +15,7 @@ import time
 from logging import handlers
 from typing import Optional
 
+import humanize as humanize
 from watchdog.events import PatternMatchingEventHandler
 from watchdog.observers.polling import PollingObserver
 
@@ -181,7 +182,7 @@ class Watcher:
     handle the events in a multi-threaded manner. As well as the
     EventHandler adding tasks to the queue based on filesystem events
     such as created files, the Watcher will also schedule other tasks
-    such as checking external resources and clean-up.
+    such as checking external resources via a canary and clean-up.
 
     Parameters
     ----------
@@ -203,6 +204,9 @@ class Watcher:
     overwrite_unpacked_interval : int
         The interval, in seconds, to run `overwrite_unpacked` on.
         Accuracy of this being enforced is limited by SLEEP_INTERVAL.
+    slack_webhook_url : str, optional
+        A Slack webhook url used to post notifications about any
+        exceptions encountered.
 
     Example
     -------
@@ -219,6 +223,7 @@ class Watcher:
         canary_interval=15,
         overwrite_unpacked=None,
         overwrite_unpacked_interval=300,
+        slack_webhook_url=None,
     ):
         logger.info(f"Starting Watcher with directory {directory}")
         self.directory = directory
@@ -228,10 +233,28 @@ class Watcher:
         self.canary_interval = canary_interval
         self.overwrite_unpacked = overwrite_unpacked
         self.overwrite_unpacked_interval = overwrite_unpacked_interval
+        self.slack_webhook_url = slack_webhook_url
 
         self._canary_success = True
+        self._canary_status_time = time.time()
 
         self.__event_observer = PollingObserver()
+
+    @property
+    def canary_status_duration(self):
+        return humanize.naturaltime(time.time() - self._canary_status_time)
+
+    @property
+    def canary_success(self):
+        return self._canary_success
+
+    @canary_success.setter
+    def canary_success(self, val):
+        if val == self._canary_success:
+            return
+        else:
+            self._canary_status_time = time.time()
+            self._canary_success = val
 
     def run(self):
         self.__start()
@@ -278,17 +301,17 @@ class Watcher:
         except Exception:  # as exc
             logger.exception("Canary raised exception")
             self.task_queue.pause()
-            if self._canary_success:  # i.e. newly failing
+            if self.canary_success:  # i.e. newly failing
                 # TODO self.send_notification
                 pass
-            self._canary_success = False
+            self.canary_success = False
         else:
             logger.debug("Canary passed successfully")
             self.task_queue.resume()
-            if not self._canary_success:  # i.e. newly successful
-                # TODO self.send_notification
-                pass
-            self._canary_success = True
+            if not self.canary_success:  # i.e. newly successful
+                if self.slack_webhook_url:
+                    utils.slack_notify_canary(self.slack_webhook_url, self.canary_status_duration)
+            self.canary_success = True
 
     def run_overwrite_unpacked(self):
         """Start a thread to replace uncompressed files with compressed."""
@@ -408,6 +431,14 @@ def main(args=None):
     )
 
     parser.add_argument(
+        "--slack-webhook-url",
+        type=str,
+        default=None,
+        help="A Slack webhook url which is used to post notifications"
+        "about exceptions and problems with remote resources.",
+    )
+
+    parser.add_argument(
         "--verbose",
         "-v",
         action="count",
@@ -507,6 +538,7 @@ def main(args=None):
         canary=canary,
         canary_interval=args_dict["canary_interval"],
         overwrite_unpacked=overwrite_unpacked,
+        slack_webhook_url=args_dict["slack_webhook_url"],
     )
     # Starts an infinite loop to monitor the directory
     w.run()
