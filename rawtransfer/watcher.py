@@ -88,10 +88,10 @@ class TaskQueue(queue.Queue):
         logger.info("Thread started")
         while True:
             self.wait_for_resume()
-            # Purposefully timeout so that we have a chance to return to the
-            # start of the while-loop, and thus check if the queue has been
-            # paused.
             try:
+                # Purposefully timeout so that we have a chance to return to the
+                # start of the while-loop, and thus check if the queue has been
+                # paused.
                 task_fn, args, kwargs = self.get(timeout=SLEEP_INTERVAL)
             except queue.Empty:
                 continue
