@@ -71,7 +71,7 @@ def verify_and_pack_fits(filepath):
 
 def ensure_transfer_not_exists(db_conn, sha1hash):
     """Try insert the hash into database which will raise error if it already exists."""
-    query = ("insert into transfer (sha1_hash) values (%s)",)
+    query = sql.SQL("insert into transfer (sha1_hash) values (%s)")
     params = (sha1hash,)
     try:
         with db_curs(db_conn) as cursor:
