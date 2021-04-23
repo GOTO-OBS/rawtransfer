@@ -298,7 +298,7 @@ class Watcher:
         self.overwrite_unpacked()
 
 
-def main(args):
+def main(args=None):
 
     parser = argparse.ArgumentParser(
         description="Raw data transfer manager.",
