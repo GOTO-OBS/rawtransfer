@@ -301,9 +301,7 @@ class Watcher:
         except Exception:  # as exc
             logger.exception("Canary raised exception")
             self.task_queue.pause()
-            if self.canary_success:  # i.e. newly failing
-                # TODO self.send_notification
-                pass
+            # Assume no access to outside world so no point trying to notify
             self.canary_success = False
         else:
             logger.debug("Canary passed successfully")
