@@ -1,5 +1,5 @@
 """
-raw_transfer - a package to handle transfer of raw data to a data centre
+rawtransfer - a package to handle transfer of raw data to a data centre
 
 This module should be run as a service, or similar, to continuously
 monitor for new files and initate their transfer.
@@ -18,11 +18,11 @@ from typing import Optional
 from watchdog.events import PatternMatchingEventHandler
 from watchdog.observers.polling import PollingObserver
 
-from raw_transfer import transfer
-from raw_transfer import utils
-from raw_transfer.utils import TransferError
+from rawtransfer import transfer
+from rawtransfer import utils
+from rawtransfer.utils import TransferError
 
-logger = logging.getLogger("raw_transfer")
+logger = logging.getLogger("rawtransfer")
 
 SLEEP_INTERVAL = 3
 

@@ -11,8 +11,8 @@ import psycopg2
 from astropy.io import fits
 from psycopg2 import sql
 
-from raw_transfer.database import db_curs, with_db_conn
-from raw_transfer.utils import (
+from rawtransfer.database import db_curs, with_db_conn
+from rawtransfer.utils import (
     subprocess_run,
     split_destination_host,
     ensure_host_reachable,

@@ -3,7 +3,7 @@ import os
 import shutil
 import subprocess
 
-from raw_transfer.database import with_db_conn, db_curs
+from rawtransfer.database import with_db_conn, db_curs
 
 logger = logging.getLogger(__name__)
 

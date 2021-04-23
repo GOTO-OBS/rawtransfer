@@ -1,6 +1,6 @@
-# GOTO raw transfer
+# Raw transfer
 
-Scripts to be installed at each site and run on a cron-tab schedule to transfer raw telescope data to the data centre.
+Service to transfer raw telescope data to a data centre.
 
 
 ## Installation
@@ -18,7 +18,7 @@ Scripts to be installed at each site and run on a cron-tab schedule to transfer 
     pip install -r requirements.txt
     ```
 
-* Create the file `/etc/systemd/system/raw_transfer.service` with the following contents
+* Create the file `/etc/systemd/system/rawtransfer.service` with the following contents
   (replacing place values for the `USER`, filepaths and `[ARGUMENTS]` as approriate):
 
     ```
@@ -30,9 +30,9 @@ Scripts to be installed at each site and run on a cron-tab schedule to transfer 
     [Service]
     User=my_user
     Environment=PYTHONUNBUFFERED=1
-    Environment=PYTHONPATH=/path/to/raw_transfer
+    Environment=PYTHONPATH=/path/to/rawtransfer
     Type=simple
-    ExecStart=/bin/bash -ac '. path/to/.venv/bin/activate && python /path/to/raw_transfer/raw_transfer/watcher.py [ARGUMENTS]'
+    ExecStart=/bin/bash -ac '. path/to/.venv/bin/activate && python /path/to/rawtransfer/rawtransfer/watcher.py [ARGUMENTS]'
     Restart=always
     RestartSec=5s
     
@@ -43,8 +43,8 @@ Scripts to be installed at each site and run on a cron-tab schedule to transfer 
 * Enable and start the systemd service:
 
     ```bash
-    sudo systemctl enable raw_transfer
-    sudo systemctl start raw_transfer```
+    sudo systemctl enable rawtransfer
+    sudo systemctl start rawtransfer```
 
 ## Requirements
 
