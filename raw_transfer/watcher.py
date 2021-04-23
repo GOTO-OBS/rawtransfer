@@ -22,7 +22,7 @@ from raw_transfer import transfer
 from raw_transfer import utils
 from raw_transfer.utils import TransferError
 
-logger = logging.getLogger("raw_transfer.watcher")
+logger = logging.getLogger("raw_transfer")
 
 SLEEP_INTERVAL = 3
 
