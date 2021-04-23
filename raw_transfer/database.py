@@ -35,7 +35,9 @@ def with_db_conn():
                 db_conn = psycopg2.connect(**db_conn)
             with closing(db_conn) as db_conn_:
                 bound_args.arguments["db_conn"] = db_conn_
-                return func(*bound_args.args, **bound_args.kwargs)
+                ret = func(*bound_args.args, **bound_args.kwargs)
+                db_conn.commit()
+                return ret
 
         return wrapper
 
@@ -47,4 +49,3 @@ def db_curs(db_conn):
     """Return a committing database cursor."""
     with closing(db_conn.cursor()) as cursor:
         yield cursor
-    db_conn.commit()

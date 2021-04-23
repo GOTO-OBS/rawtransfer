@@ -7,6 +7,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
+import psycopg2
 from astropy.io import fits
 from psycopg2 import sql
 
@@ -69,14 +70,19 @@ def verify_and_pack_fits(filepath):
 
 
 def ensure_transfer_not_exists(db_conn, sha1hash):
-    """Raise error if a transfer already exists in database"""
-    with db_curs(db_conn) as cursor:
-        cursor.execute("select * from transfer where sha1_hash=%s", (sha1hash,))
-        result = cursor.fetchone()
-        if result is not None:
-            logger.error(f"Existing transfer sha1 hash found in database: {result[0]}")
-            raise DatabaseError("Found an existing transfer database entry")
-    logger.debug(f"No existing transfer found with the sha1 hash {sha1hash}")
+    """Try insert the hash into database which will raise error if it already exists."""
+    query = ("insert into transfer (sha1_hash) values (%s)",)
+    params = (sha1hash,)
+    try:
+        with db_curs(db_conn) as cursor:
+            query_as_str = "  ".join(str(cursor.mogrify(query, params)).split())
+            logger.debug(f"Running SQL query: {query_as_str}")
+            cursor.execute(query, params)
+    except psycopg2.IntegrityError:
+        logger.error(f"Existing transfer found in database for sha1 hash '{sha1hash}'")
+        raise DatabaseError("Found an existing transfer database entry")
+    else:
+        logger.debug(f"Inserted row for transfer with sha1 hash '{sha1hash}'")
 
 
 def setup_destination(
@@ -199,33 +205,40 @@ def copy_file(source, destination_host, destination_filepath, copy_timeout):
 def write_to_database(
     db_conn, sha1hash, file_created_at, file_transferred_at, filepath_destination, tel, run, ut
 ):
+    """Updates the empty database row with all column entries"""
+    query = sql.SQL(
+        """
+        update transfer
+        set
+        file_created_at = %s,
+        file_transferred_at = %s,
+        filepath = %s,
+        tel = %s,
+        run = %s,
+        ut = %s
+        where sha1_hash = %s
+        returning filepath
+        """
+    )
+    params = (
+        file_created_at,
+        file_transferred_at,
+        filepath_destination,
+        tel,
+        run,
+        ut,
+        sha1hash,
+    )
     with db_curs(db_conn) as cursor:
-        query = sql.SQL(
-            """
-            insert into transfer
-            (sha1_hash, file_created_at, file_transferred_at, filepath, tel, run, ut) 
-            values (%s, %s, %s, %s, %s, %s, %s) 
-            returning filepath
-            """
-        )
-        params = (
-            sha1hash,
-            file_created_at,
-            file_transferred_at,
-            filepath_destination,
-            tel,
-            run,
-            ut,
-        )
         query_as_str = "  ".join(str(cursor.mogrify(query, params)).split())
         logger.debug(f"Running SQL query: {query_as_str}")
         cursor.execute(query, params)
         fetched = cursor.fetchone()
-        if fetched:
-            logger.info(f"Inserted {fetched[0]} into database")
-        else:
-            logger.error(f"SQL query did not return a value as expected: {query_as_str}")
-            raise DatabaseError("No data returned after attempted insert")
+    if fetched:
+        logger.info(f"Updated {sha1hash} as file {fetched[0]} in database")
+    else:
+        logger.error(f"SQL query did not return a value as expected: {query_as_str}")
+        raise DatabaseError("No data returned after attempted update")
 
 
 @with_db_conn()
