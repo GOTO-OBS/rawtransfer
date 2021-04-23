@@ -104,10 +104,10 @@ class TaskQueue(queue.Queue):
                 self.pause()
                 logger.info("Re-adding task to queue")
                 self.add_task(task_fn, args, kwargs)
-            except Exception:
+            except Exception as exception:
                 message = f"Got an exception while running {utils.stringify_signature(task_fn, args, kwargs)}"
                 logger.exception(message)
-                # TODO self.exception_callback(message, exception)
+                self.exception_callback(message, exception)
             finally:
                 self.task_done()
 
@@ -494,6 +494,16 @@ def main(args=None):
         functools.partial(transfer.transfer_file, **partial_kwargs), transfer.transfer_file
     )
 
+    # Create a function to notify exceptions over slack if a webhook url is provided
+    slack_webhook_url = args_dict["slack_webhook_url"]
+    if slack_webhook_url:
+        exception_callback = functools.update_wrapper(
+            functools.partial(utils.slack_notify_exception_func, webhook_url=slack_webhook_url),
+            utils.slack_notify_exception_func,
+        )
+    else:
+        exception_callback = None
+
     # Create a canary function to check remote resources reachable, as required
     destination_host, _ = utils.split_destination_host(args_dict["destination"])
     if destination_host or db_conn_info is not None:
@@ -523,7 +533,7 @@ def main(args=None):
     else:
         overwrite_unpacked = None
 
-    q = TaskQueue(num_workers=args_dict["workers"])
+    q = TaskQueue(num_workers=args_dict["workers"], exception_callback=exception_callback)
     e = RawDataTransferEventHandler(
         pattern=args_dict["pattern"],
         func=transfer_file_partial,

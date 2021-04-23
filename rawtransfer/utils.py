@@ -3,6 +3,7 @@ import logging
 import os
 import shutil
 import subprocess
+import traceback
 
 import requests as requests
 
@@ -140,6 +141,44 @@ def slack_notify_canary(webhook_url, duration):
                     "type": "mrkdwn",
                     "text": f"At least one remote resource has been inaccessible since approximately {duration} .",
                 },
+            },
+        ]
+    }
+    response = requests.post(
+        webhook_url, data=json.dumps(slack_payload), headers={"Content-Type": "application/json"}
+    )
+    if response.status_code != 200:
+        logger.exception(
+            f"Sending slack notification failed with status code: {response.status_code}, error message:"
+            f" {response.text}"
+        )
+
+
+def slack_notify_exception_func(message, exception, webhook_url):
+    """Sends a slack notification of an exception"""
+    logger.debug("Sending Slack notification about exception")
+    try:
+        exception = "".join(
+            traceback.format_exception(
+                etype=type(exception), value=exception, tb=exception.__traceback__
+            )
+        ).strip()
+    except AttributeError:
+        exception = str(exception)
+    slack_payload = {
+        "blocks": [
+            {
+                "type": "section",
+                "text": {
+                    "type": "mrkdwn",
+                    "text": " :red_circle: An exception has occured while processing",
+                },
+            },
+            {"type": "divider"},
+            {"type": "section", "text": {"type": "mrkdwn", "text": f"*Message:*\n{message}"}},
+            {
+                "type": "section",
+                "text": {"type": "mrkdwn", "text": f"*Exception traceback:*\n```{exception}```"},
             },
         ]
     }
