@@ -61,9 +61,7 @@ Wants=postgresql.service
 User=goto
 Environment=PYTHONUNBUFFERED=1
 Type=simple
-ExecStart=/bin/bash '. /home/goto/rawtransfer/.venv/bin/activate && \
-    raw-transfer /data/images \ 
-                 goto@gotohead:/export/gotodata2/raw \
+ExecStart=/home/goto/rawtransfer/.venv/bin/raw-transfer /data/images_dev goto@gotohead:/export/gotodata2/raw_dev \
                  --pattern "t*_r*_ut*.fits" \
                  --suffix .done \
                  --header-card DATE-OBS
@@ -76,7 +74,7 @@ ExecStart=/bin/bash '. /home/goto/rawtransfer/.venv/bin/activate && \
                  --canary-interval 15 \
                  --overwrite-delay 300 \
                  --logfile /var/log/rawtransfer/rawtransfer.log \
-                 --verbose'
+                 --verbose
 Restart=always
 RestartSec=5s
 
