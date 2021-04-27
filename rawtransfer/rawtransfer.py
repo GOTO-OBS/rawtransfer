@@ -172,7 +172,7 @@ def main(args=None):
         db_conn_info = dict(host=host, dbname=dbname, user=user, port=port)
         logger.info(f"Using transfer database connection {db_conn_info}")
     else:
-        logger.info("Not using a transfer database")
+        logger.warning("Not using a transfer database - use of a database is STRONGLY recommended")
         db_conn_info = None
 
     # Create a partial signature to the processing function, by filling in
