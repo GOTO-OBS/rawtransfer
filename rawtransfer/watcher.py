@@ -96,7 +96,8 @@ class TaskQueue(queue.Queue):
             except Exception as exception:
                 message = f"Got an exception while running {utils.stringify_signature(task_fn, args, kwargs)}"
                 logger.exception(message)
-                self.exception_callback(message, exception)
+                if self.exception_callback is not None:
+                    self.exception_callback(message, exception)
             finally:
                 self.task_done()
 
