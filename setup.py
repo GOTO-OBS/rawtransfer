@@ -14,7 +14,7 @@ setuptools.setup(
     url="https://github.com/GOTO-OBS/rawtransfer",
     download_url="https://github.com/GOTO-OBS/rawtransfer/archive/0.1.0.tar.gz",
     packages=setuptools.find_packages(),
-    entry_points={"console_scripts": ["raw-transfer=rawtransfer.watcher:main"]},
+    entry_points={"console_scripts": ["raw-transfer=rawtransfer.rawtransfer:main"]},
     install_requires=[
         "astropy>=4.1",
         "humanize==3.4.1",
