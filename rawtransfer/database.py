@@ -5,8 +5,6 @@ from functools import wraps
 
 import psycopg2
 
-from rawtransfer.utils import TransferError
-
 logger = logging.getLogger(__name__)
 
 
