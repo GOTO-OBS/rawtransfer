@@ -214,18 +214,18 @@ def not_transferred(source_directory, pattern, db_conn):
         # Store the filepaths to check in a temporary table to quickly
         # find those missing from the transfer database
         logging.debug("Generating temporary table of filepaths to check")
-        cursor.execute("create temp table tocheck (orig_filepath text primary key)")
+        cursor.execute("create temp table tocheck (source_filepath text primary key)")
         execute_values(
             cursor,
-            "insert into tocheck (orig_filepath) values %s",
+            "insert into tocheck (source_filepath) values %s",
             (tuple(tocheck_filepaths),),
             page_size=1000,
         )
         logging.debug("Checking for filepaths not in transfer database")
         query = sql.SQL(
-            "select orig_filepath from tocheck "
+            "select source_filepath from tocheck "
             "where not exists "
-            "(select from transfer where orig_filepath = tocheck.orig_filepath)"
+            "(select from transfer where source_filepath = tocheck.source_filepath)"
         )
         query_as_str = "  ".join(str(cursor.mogrify(query)).split())
         logger.debug(f"Running SQL query: {query_as_str}")

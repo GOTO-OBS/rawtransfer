@@ -203,13 +203,22 @@ def copy_file(source, destination_host, destination_filepath, copy_timeout):
 
 
 def write_to_database(
-    db_conn, sha1hash, file_created_at, file_transferred_at, filepath_destination, tel, run, ut
+    db_conn,
+    sha1hash,
+    source_filepath,
+    file_created_at,
+    file_transferred_at,
+    filepath_destination,
+    tel,
+    run,
+    ut,
 ):
     """Updates the empty database row with all column entries"""
     query = sql.SQL(
         """
         update transfer
         set
+        source_filepath = %s,
         file_created_at = %s,
         file_transferred_at = %s,
         filepath = %s,
@@ -221,6 +230,7 @@ def write_to_database(
         """
     )
     params = (
+        source_filepath,
         file_created_at,
         file_transferred_at,
         filepath_destination,
@@ -328,6 +338,7 @@ def transfer_file(
         write_to_database(
             db_conn,
             sha1hash,
+            source_filepath,
             file_created_at,
             file_transferred_at,
             destination_filepath,
