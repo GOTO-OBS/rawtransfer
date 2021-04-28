@@ -4,7 +4,7 @@ import os
 import re
 import shutil
 import subprocess
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import psycopg2
@@ -94,7 +94,7 @@ def setup_destination(
     """
     Return the full filepath destination and create directories as needed.
 
-    Data are transferred following a YYYY/MM/DD sub-directory structure
+    Data are transferred following a YYYY-MM-DD sub-directory structure
     at the destination. The value of `header card` is used to assign files
     locations within this structure.
     """
@@ -115,14 +115,11 @@ def setup_destination(
             continue  # Check the next ext if it isn't found in this one
         break
 
-    file_date = datetime.strptime(file_header_card, "%Y-%m-%dT%H:%M:%S.%f")
+    file_date = datetime.strptime(file_header_card, "%Y-%m-%dT%H:%M:%S.%f") - timedelta(hours=12)
 
     logger.debug(f"Set source file date as {file_date}")
     destination_directory_full = os.path.join(
-        destination_directory,
-        file_date.strftime("%Y"),
-        file_date.strftime("%m"),
-        file_date.strftime("%d"),
+        destination_directory, file_date.strftime("%Y-%m-%d"),
     )
     logger.debug(f"Set full destination directory as {destination_directory_full}")
 
@@ -260,7 +257,7 @@ def transfer_file(
         e.g. `user@host:/path/to/destination`. The presence of ":" is used to
         indicate the destination is remote - ensure no other ":" characters
         are in the path, for example. `source` will be transferred into a
-        sub-directory `/path/to/destination/YYYY/MM/DD` based on the datetime
+        sub-directory `/path/to/destination/YYYY-MM-DD` based on the datetime
         stamp of the header card specified by `header_card`.
     header_card : str
         Name of the header card containing the datetime to use to organise

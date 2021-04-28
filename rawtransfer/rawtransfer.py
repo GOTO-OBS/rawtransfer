@@ -69,7 +69,7 @@ def main(args=None):
         type=str,
         default="DATE-OBS",
         help="Name of the header card in the raw data containing the datetime"
-        " (in ISO format) to use when orgranising the file into a YYYY/MM/DD "
+        " (in ISO format) to use when orgranising the file into a YYYY-MM-DD "
         "sub-directory sturcture at `destination`. FITS extensions will be "
         "read in ascending order and the first instance of this card will be "
         "used.",
