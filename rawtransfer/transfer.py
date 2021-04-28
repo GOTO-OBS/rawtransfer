@@ -246,7 +246,7 @@ def transfer_file(
     source_filepath, destination, header_card, copy_timeout, db_conn=None, ssh_controlmaster=True
 ):
     """
-    Transfers a file to a destination and populates a database record.
+    Transfer a file to a destination and populates a database record.
 
     Parameters
     ----------
