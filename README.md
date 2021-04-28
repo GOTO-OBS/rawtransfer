@@ -176,13 +176,15 @@ must have a table `transfer` in the public schema. This table should be defined 
 ```
 create table transfer(
 sha1_hash varchar(40) primary key,                            -- sha1sum of raw data file
+orig_filepath text,                                           -- filepath to original raw data file
 file_created_at timestamp without time zone,                  -- UTC time that original file was created
 file_transferred_at timestamp without time zone,              -- UTC time that file transfer completed
-filepath text,                                                -- filepath to raw data file
+filepath text,                                                -- filepath to transferred raw data file
 tel smallint,                                                 -- tel number of raw data scraped from filename
 run int,                                                      -- run number of raw data scraped from filename
 ut smallint,                                                  -- ut number of raw data scraped from filename
 created_at timestamp without time zone default now() not null -- UTC time that database record was created
 );
-create index on transfer (file_transferred_at);               -- Not necessary, but wise for later querying
+create index on transfer (orig_filepath);                     -- Not necessary, but wise
+create index on transfer (file_transferred_at);               -- Not necessary, but wise
 ```
