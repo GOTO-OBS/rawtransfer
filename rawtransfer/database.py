@@ -3,7 +3,9 @@ import logging
 from contextlib import contextmanager, closing
 from functools import wraps
 
-import psycopg2 as psycopg2
+import psycopg2
+
+from rawtransfer.utils import TransferError
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +37,13 @@ def with_db_conn():
                 db_conn = psycopg2.connect(**db_conn)
             with closing(db_conn) as db_conn_:
                 bound_args.arguments["db_conn"] = db_conn_
-                ret = func(*bound_args.args, **bound_args.kwargs)
+                try:
+                    ret = func(*bound_args.args, **bound_args.kwargs)
+                except psycopg2.OperationalError:
+                    message = "Encountered OperationalError during database connection"
+                    logger.exception(message)
+                    # Re-raise as TransferError as it is most likely due to dropped connection
+                    raise TransferError(message)
                 db_conn.commit()
                 return ret
 
