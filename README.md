@@ -108,6 +108,8 @@ sudo journalctl -fu rawtransfer
 Alongside python requirements (`requirements.txt`), the following binaries must
 be available on the local machine.
 
+`find` (must be `GNU` and version `>=4.3.3`)
+
 `fpack`
 
 `fitscheck` (this is installed as part of `astropy` and so should be available anyway)
