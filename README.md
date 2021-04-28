@@ -72,7 +72,8 @@ ExecStart=/home/goto/rawtransfer/.venv/bin/raw-transfer /data/images_dev goto@go
                  --workers 8 \
                  --ssh-controlmaster \
                  --canary-interval 15 \
-                 --overwrite-delay 300 \
+                 --backfill-interval 1200 \
+                 --overwrite-unpacked-interval 600 \
                  --logfile /var/log/rawtransfer/rawtransfer.log \
                  --verbose
 Restart=always
@@ -143,9 +144,9 @@ Once running (as a service or otherwise), `raw-transfer` performs the following 
   * If a database is being used to store transfers, a sha1 hash for the packed file is calculated
     and inserted into the database. This effectively "locks" that hash
     and would prevent any concurrent processing of the file.
-  * The remote sub-directories are created if needed, following a `YYYY/MM/DD` structure. The 
+  * The remote sub-directories are created if needed, following a `YYYY-MM-DD` structure. The 
     location of a file within this structure is determined by the value of the datetime stamp in
-    its header card (`--header-card DATE-OBS`).
+    its header card (`--header-card DATE-OBS`) - 12 hours.
   * A `scp` call is made to transfer the source file to the remote destination.
   * If a database is being used to store transfers, the row matching the sha1 hash of the file
     is updated using some extra information from the filepath, as well as time stamps for the
