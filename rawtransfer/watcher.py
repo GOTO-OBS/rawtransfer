@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import queue
@@ -10,11 +11,10 @@ from watchdog.events import PatternMatchingEventHandler
 from watchdog.observers.polling import PollingObserver
 
 from rawtransfer import utils
-from rawtransfer.utils import TransferError
 
 logger = logging.getLogger(__name__)
 
-SLEEP_INTERVAL = 3
+SLEEP_INTERVAL = 1
 
 
 class TaskQueue(queue.Queue):
@@ -23,26 +23,62 @@ class TaskQueue(queue.Queue):
 
     Based on
     https://medium.com/@shashwat_ds/a-tiny-multi-threaded-job-queue-in-30-lines-of-python-a344c3f3f7f0
+    with additional functionality to pause and resume the queue, and retry tasks based
+    on expected exceptions.
 
     Parameters
     ----------
     num_workers : int
         Number of threaded workers to use for processing the queue
+    retry_on : tuple, optional
+        A tuple of exception types that, if raised during a task's running
+        will pause the queue and cause that task to be re-added to the queue.
+        It is the reponsibility of the actor inoking TaskQueue to resume the
+        queue once the issue is resolved.
     exception_callback : callable, optional
-        Callable to be invoked when any exception is raised during the
-        processing of a task. Should have the following call signature:
+        Callable to be invoked when an unexpected exception is raised during
+        the running of a task (i.e. an exception that is not in `retry_on`).
+        Should have the following call signature:
         `exception_callback(message, exception)`.
     """
 
-    def __init__(self, num_workers: int, exception_callback: Optional[callable] = None):
+    def __init__(
+        self,
+        num_workers: int,
+        retry_on: Optional[tuple] = None,
+        exception_callback: Optional[callable] = None,
+    ):
         super().__init__()
         logger.info(f"Starting TaskQueue with {num_workers} workers")
         self.num_workers = num_workers
+        self.retry_on = retry_on
         self.exception_callback = exception_callback
 
         self._is_paused = False
 
         self.start_workers()
+
+    def _init(self, maxsize):
+        """Override to use a set to ensure no duplicate entries"""
+        self.queue = set()
+
+    def _put(self, item):
+        """Override to work with set queue"""
+        self.queue.add(item)
+
+    def _get(self):
+        """Override to work with set queue"""
+        return self.queue.pop()
+
+    def start_workers(self):
+        for i in range(self.num_workers):
+            self.spawn_thread()
+
+    def spawn_thread(self):
+        logger.info(f"Starting thread")
+        t = threading.Thread(target=self.worker)
+        t.daemon = True
+        t.start()
 
     def pause(self):
         if not self._is_paused:
@@ -61,17 +97,27 @@ class TaskQueue(queue.Queue):
     def add_task(self, task, *args, **kwargs):
         args = args or ()
         kwargs = kwargs or {}
-        self.put((task, args, kwargs))
+        self.put((task, args, json.dumps(kwargs)))
 
-    def start_workers(self):
-        for i in range(self.num_workers):
-            self.spawn_thread()
-
-    def spawn_thread(self):
-        logger.info(f"Starting thread")
-        t = threading.Thread(target=self.worker)
-        t.daemon = True
-        t.start()
+    def run_task(self, task_func, args, kwargs):
+        str_signature = utils.stringify_signature(task_func, args, kwargs)
+        logger.info(f"Running task {str_signature}")
+        # noinspection PyBroadException
+        try:
+            task_func(*args, **kwargs)
+        except self.retry_on as exception:
+            logger.info(f"Got an expected exception {type(exception)} from task")
+            logging.info("Pausing task queue")
+            self.pause()
+            logger.info("Re-adding task to queue")
+            self.add_task(task_func, args, kwargs)
+        except Exception as exception:
+            message = f"Got an unexpected exception while running {str_signature}"
+            logger.exception(message)
+            if self.exception_callback is not None:
+                self.exception_callback(message, exception)
+        finally:
+            self.task_done()
 
     def worker(self):
         logger.info("Thread started")
@@ -81,25 +127,11 @@ class TaskQueue(queue.Queue):
                 # Purposefully timeout so that we have a chance to return to the
                 # start of the while-loop, and thus check if the queue has been
                 # paused.
-                task_fn, args, kwargs = self.get(timeout=SLEEP_INTERVAL)
+                task_func, args, kwargs = self.get(timeout=SLEEP_INTERVAL)
             except queue.Empty:
                 continue
-            logger.info(f"Calling {utils.stringify_signature(task_fn, args, kwargs)}")
-            # noinspection PyBroadException
-            try:
-                task_fn(*args, **kwargs)
-            except TransferError:
-                logger.error("Got TransferError from task - cautiously pausing the task queue")
-                self.pause()
-                logger.info("Re-adding task to queue")
-                self.add_task(task_fn, args, kwargs)
-            except Exception as exception:
-                message = f"Got an exception while running {utils.stringify_signature(task_fn, args, kwargs)}"
-                logger.exception(message)
-                if self.exception_callback is not None:
-                    self.exception_callback(message, exception)
-            finally:
-                self.task_done()
+            # Convert the kwargs back from a str to dict (see self.add_task())
+            self.run_task(task_func, args, json.loads(kwargs))
 
 
 class RawDataTransferEventHandler(PatternMatchingEventHandler):
@@ -144,6 +176,7 @@ class RawDataTransferEventHandler(PatternMatchingEventHandler):
         )
 
     def on_created(self, event):
+        """Called whenever a file matching the pattern is created"""
         logger.info(f"File {event.src_path} was created")
         if self.suffix is None:
             # File creation signal could be sent before transfer is complete
@@ -194,6 +227,14 @@ class Watcher:
     overwrite_unpacked_interval : int
         The interval, in seconds, to run `overwrite_unpacked` on.
         Accuracy of this being enforced is limited by SLEEP_INTERVAL.
+   backfill : callable, optional
+        A function to be called on an interval that will return a list
+        of filepaths that do not exist in the transfer database and
+        which require processing. Should take no arguments.
+    backfill_interval : int
+        The interval, in seconds, to run `backfill` on. Accuracy
+        of this being enforced is limited by SLEEP_INTERVAL.
+
     slack_webhook_url : str, optional
         A Slack webhook url used to post notifications about any
         exceptions encountered.
@@ -212,7 +253,9 @@ class Watcher:
         canary=None,
         canary_interval=15,
         overwrite_unpacked=None,
-        overwrite_unpacked_interval=300,
+        overwrite_unpacked_interval=600,
+        backfill=None,
+        backfill_interval=1200,
         slack_webhook_url=None,
     ):
         logger.info(f"Starting Watcher with directory {directory}")
@@ -223,6 +266,8 @@ class Watcher:
         self.canary_interval = canary_interval
         self.overwrite_unpacked = overwrite_unpacked
         self.overwrite_unpacked_interval = overwrite_unpacked_interval
+        self.backfill = backfill
+        self.backfill_interval = backfill_interval
         self.slack_webhook_url = slack_webhook_url
 
         self._canary_success = True
@@ -250,8 +295,7 @@ class Watcher:
         self.__start()
         self.run_canary()
         try:
-            canary_time = time.time()
-            overwrite_unpacked_time = canary_time
+            canary_time = overwrite_unpacked_time = backfill_time = time.time()
             while True:
                 now_time = time.time()
                 if now_time - canary_time > self.canary_interval:
@@ -260,6 +304,9 @@ class Watcher:
                 if now_time - overwrite_unpacked_time > self.overwrite_unpacked_interval:
                     self.run_overwrite_unpacked()
                     overwrite_unpacked_time = now_time
+                if now_time - backfill_time > self.backfill_interval:
+                    self.run_backfill()
+                    backfill_time = now_time
                 time.sleep(SLEEP_INTERVAL)
         except KeyboardInterrupt:
             pass
@@ -281,7 +328,7 @@ class Watcher:
         self.__event_observer.join()
 
     def run_canary(self):
-        """Start a canary thread to check external resources."""
+        """Call the canary function to check external resources."""
         if self.canary is None:
             return
         logger.debug("Running canary")
@@ -302,8 +349,19 @@ class Watcher:
             self.canary_success = True
 
     def run_overwrite_unpacked(self):
-        """Start a thread to replace uncompressed files with compressed."""
+        """Call the function to replace uncompressed files with compressed."""
         if self.overwrite_unpacked is None:
             return
         logger.info("Running overwrite_unpacked")
         self.overwrite_unpacked()
+
+    def run_backfill(self):
+        """Process any missing transfers."""
+        if self.backfill is None:
+            return
+        if not self.canary_success:
+            logging.debug("Skipping backfill since canary is failing")
+        logger.info("Running backfill")
+        not_transferred_filepaths = self.backfill()
+        for not_transferred_filepath in not_transferred_filepaths:
+            self.event_handler.process(not_transferred_filepath)

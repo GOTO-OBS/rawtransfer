@@ -10,30 +10,38 @@ import logging
 import sys
 from logging import handlers
 
+import rawtransfer.utils
 from rawtransfer import utils, transfer
+from rawtransfer.utils import TransferError
 from rawtransfer.watcher import TaskQueue, RawDataTransferEventHandler, Watcher
 
 logger = logging.getLogger("rawtransfer")
 
 
 def main(args=None):
+    """
+    Start a looping watcher to perform raw transfer
 
+    Linked via the console script `raw-transfer`, which is
+    available upon installation of the package.
+    """
     parser = argparse.ArgumentParser(
         description="Raw data transfer manager.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
 
     parser.add_argument(
-        "source_directory", type=str, help="Local directory to watch recursively for new raw data."
+        "source_directory",
+        type=str,
+        help="Absolute path to local directory to watch recursively for new raw data.",
     )
     parser.add_argument(
         "destination",
         type=str,
-        help="Parent directory to transfer raw data to. This can be remote by "
-        "giving an `ssh`-style destination (e.g. "
-        "user@host:/path/to/destination). The presence of a ':' will "
-        "trigger remote actions. Avoid ':' in this value, except where "
-        "being used to indicate a remote host.",
+        help="Absolute path to directory to transfer raw data into. This can be remote by "
+        "giving an `ssh`-style destination (e.g. user@host:/path/to/destination). "
+        "The presence of a ':' will trigger remote actions. Avoid ':' in this value, "
+        "except where being used to indicate a remote host.",
     )
     parser.add_argument(
         "--pattern",
@@ -41,7 +49,7 @@ def main(args=None):
         type=str,
         nargs="+",
         default="*.fits",
-        help="Glob-style file pattern matching for raw data.",
+        help="Glob-style file pattern(s) matching for raw data.",
     )
     parser.add_argument(
         "--suffix",
@@ -103,16 +111,31 @@ def main(args=None):
         "-ci",
         type=int,
         default=15,
-        help="Interval at which to run canary for checking remote resources" "are accessible.",
+        help="Interval at which to run canary for checking remote resources "
+        "are accessible. Set to <=0 to turn off checking resources.",
     )
 
     parser.add_argument(
-        "--overwrite-delay",
-        "-od",
+        "--backfill-interval",
+        "-bi",
         type=int,
-        default=300,
-        help="Minimum time in seconds after which to overwrite a source raw "
-        "data file with its compressed, packed version. Set to < 0 to skip.",
+        default=1200,
+        help="Interval at which to run regular back-filling of missed "
+        "transfers. This requires the use of a database. The "
+        "backfill will look back 12 hours for file created that have "
+        "not been transferred. A short recency window is added to "
+        "prevent attempting duplicate processing for files currently "
+        "being transferred. Set to <=0 to turn off regular "
+        "back-filling.",
+    )
+
+    parser.add_argument(
+        "--overwrite-unpacked-interval",
+        "-oi",
+        type=int,
+        default=600,
+        help="Interval at which to overwrite a source raw data file with its "
+        "compressed, packed version. Set to <= 0 turn off overwriting.",
     )
 
     parser.add_argument(
@@ -191,20 +214,23 @@ def main(args=None):
         functools.partial(transfer.transfer_file, **partial_kwargs), transfer.transfer_file
     )
 
-    # Create a function to notify exceptions over slack if a webhook url is provided
+    # Create a partial function to notify exceptions over slack if a webhook url is provided
     slack_webhook_url = args_dict["slack_webhook_url"]
     if slack_webhook_url:
+        logger.info("Generating processing exception callback function")
         exception_callback = functools.update_wrapper(
             functools.partial(utils.slack_notify_exception_func, webhook_url=slack_webhook_url),
             utils.slack_notify_exception_func,
         )
     else:
+        logger.info("Skipping generation of processing exception callback function")
         exception_callback = None
 
-    # Create a canary function to check remote resources reachable, as required
+    # Create a partial canary function to check remote resources reachable, as required
     destination_host, _ = utils.split_destination_host(args_dict["destination"])
-    if destination_host or db_conn_info is not None:
-        canary = functools.update_wrapper(
+    if (destination_host or db_conn_info is not None) and args_dict["canary_interval"] > 0:
+        logger.info("Generating canary function")
+        canary_f = functools.update_wrapper(
             functools.partial(
                 utils.canary_func,
                 host=destination_host,
@@ -214,23 +240,44 @@ def main(args=None):
             utils.canary_func,
         )
     else:
-        canary = None
+        logger.info("Skipping generation of canary function")
+        canary_f = None
 
     # Create a function to replaced uncompressed source files with the compressed
-    overwrite_unpacked_deplay = args_dict["overwrite_delay"]
-    if overwrite_unpacked_deplay >= 0:
-        overwrite_unpacked = functools.update_wrapper(
+    if args_dict["overwrite_unpacked_interval"] >= 0:
+        logger.info("Generating overwrite unpacking function")
+        overwrite_unpacked_f = functools.update_wrapper(
             functools.partial(
-                utils.overwrite_unpacked_func,
-                source_directory=args_dict["source_directory"],
-                delaysec=args_dict["overwrite_delay"],
+                utils.overwrite_unpacked_func, source_directory=args_dict["source_directory"],
             ),
             utils.overwrite_unpacked_func,
         )
     else:
-        overwrite_unpacked = None
+        logger.info("Skipping generation of overwrite unpacking function")
+        overwrite_unpacked_f = None
 
-    q = TaskQueue(num_workers=args_dict["workers"], exception_callback=exception_callback)
+    # Create a partial function to get file paths for back-filling of the transfers.
+    # This requires the use of the database.
+    if db_conn_info is not None and args_dict["backfill_interval"] > 0:
+        backfill_f = functools.update_wrapper(
+            functools.partial(
+                rawtransfer.utils.not_transferred,
+                source_directory=args_dict["source_directory"],
+                pattern=args_dict["pattern"],
+                db_conn=db_conn_info,
+            ),
+            rawtransfer.utils.not_transferred,
+        )
+        logger.info("Generating back-filling function")
+    else:
+        logger.info("Skipping generation of back-filling function")
+        backfill_f = None
+
+    q = TaskQueue(
+        num_workers=args_dict["workers"],
+        retry_on=(TransferError,),
+        exception_callback=exception_callback,
+    )
     e = RawDataTransferEventHandler(
         pattern=args_dict["pattern"],
         func=transfer_file_partial,
@@ -240,9 +287,12 @@ def main(args=None):
     w = Watcher(
         directory=args_dict["source_directory"],
         event_handler=e,
-        canary=canary,
+        canary=canary_f,
         canary_interval=args_dict["canary_interval"],
-        overwrite_unpacked=overwrite_unpacked,
+        overwrite_unpacked=overwrite_unpacked_f,
+        overwrite_unpacked_interval=args_dict["overwrite_unpacked_interval"],
+        backfill=backfill_f,
+        backfill_interval=args_dict["backfill_interval"],
         slack_webhook_url=args_dict["slack_webhook_url"],
     )
     # Starts an infinite loop to monitor the directory

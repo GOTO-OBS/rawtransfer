@@ -4,12 +4,19 @@ import os
 import shutil
 import subprocess
 import traceback
+from datetime import datetime, timedelta
 
 import requests as requests
+from psycopg2 import sql
+from psycopg2.extras import execute_values
 
 from rawtransfer.database import with_db_conn, db_curs
 
 logger = logging.getLogger(__name__)
+
+# minimum age of a file in seconds before being considered
+OVERWRITE_UNPACKED_RECENCY_WINDOW = 300
+BACKFILL_RECENCY_WINDOW = 300
 
 
 class FITSFileError(Exception):
@@ -50,7 +57,7 @@ def ssh_command(controlmaster):
     ]
 
 
-def subprocess_run(subproc_args, timeout=None):
+def subprocess_run(subproc_args, timeout=None, full=False):
     """Return the return code from a subprocess call and handle error logging."""
     logger.debug(f"Making subprocess call with args {subproc_args}")
     r = subprocess.run(
@@ -59,7 +66,9 @@ def subprocess_run(subproc_args, timeout=None):
     if r.returncode:
         logger.error(f"Subprocess call with args {subproc_args} returned code {r.returncode}")
         logger.error(f"Subprocess stdout: {r.stdout.decode()}")
-        logger.info(f"Subprocess stderr: {r.stderr.decode()}")
+        logger.error(f"Subprocess stderr: {r.stderr.decode()}")
+    if full:
+        return r
     return r.returncode
 
 
@@ -102,11 +111,29 @@ def canary_func(host=None, db_conn=None, ssh_controlmaster=True):
     logger.debug("Canary passed successfully")
 
 
-def overwrite_unpacked_func(source_directory, delaysec):
+def overwrite_unpacked_func(source_directory):
     """Replaces the original source files with packed versions after a delay."""
-    search_command = f"find {source_directory} -name '*fits.copied' -mmin +{delaysec/60}"
+
+    now = datetime.utcnow()
+    start_time = now - timedelta(hours=12)
+    end_time = now - timedelta(seconds=OVERWRITE_UNPACKED_RECENCY_WINDOW)
+    logger.debug(
+        f"Searching for copied files last modified between {start_time} and " f"{end_time} (UTC)"
+    )
+
+    search_args = [
+        "find",
+        source_directory,
+        "-name",
+        f"*.copied",
+        "-newermt",
+        f"{start_time}+00:00",
+        "-not",
+        "-newermt",
+        f"{end_time}+00:00",
+    ]
     try:
-        r = subprocess.run(search_command, shell=True, stdout=subprocess.PIPE, timeout=30)
+        r = subprocess_run(search_args, timeout=60, full=True)
     except subprocess.TimeoutExpired:
         logger.warning("Timed out while searching for files to overwrite unpacked")
         return
@@ -121,6 +148,94 @@ def overwrite_unpacked_func(source_directory, delaysec):
             logger.warning(f"Tried to move non-existant file {packed_filepath}")
         else:
             os.remove(copied_filepath)
+
+
+@with_db_conn()
+def not_transferred(source_directory, pattern, db_conn):
+    """
+    Return filepaths missing from transfer database in a time window.
+
+    The time window runs from 12 hours ago to `BACKFILL_RECENCY_WINDOW`
+    seconds ago. Files with modification times within this window are found
+    from the `source_directory` and cross-checked with the transfer database.
+    Any files not found in the database have their filepaths returned.
+
+    Parameters
+    ----------
+    source_directory : str
+        Directory in which to search for files.
+    pattern : Sequence
+        Glob-style file pattern(s) matching for raw data.
+    db_conn : psycopg2.extensions.connection or dict
+        The raw transfer database connection or a dictionary of database
+        connection information to create one from. The @with_db_conn will
+        generate the connection (if needed) and close it at the end.
+
+    Returns
+    -------
+    filepaths : list
+        A list of filepaths that do not exist in the transfer database. Will be
+        empty list if none are found.
+    """
+    now = datetime.utcnow()
+    start_time = now - timedelta(hours=12)
+    end_time = now - timedelta(seconds=BACKFILL_RECENCY_WINDOW)
+    logger.debug(
+        f"Searching for missing transfer of files last modified between {start_time} and "
+        f"{end_time} (UTC)"
+    )
+
+    tocheck_filepaths = []
+    for pattern_ in pattern:
+        search_args = [
+            "find",
+            source_directory,
+            "-name",
+            f"{pattern_}",
+            "-newermt",
+            f"{start_time}+00:00",
+            "-not",
+            "-newermt",
+            f"{end_time}+00:00",
+        ]
+
+        try:
+            r = subprocess_run(search_args, timeout=60, full=True)
+        except subprocess.TimeoutExpired:
+            logger.warning("Timed out while searching for files to backfill")
+            return []
+        tocheck_filepaths.extend(r.stdout.decode().split())
+    logger.info(f"Found {len(tocheck_filepaths)} files to check for missing transfers")
+
+    if not len(tocheck_filepaths):
+        return []
+
+    with db_curs(db_conn) as cursor:
+        # Store the filepaths to check in a temporary table to quickly
+        # find those missing from the transfer database
+        logging.debug("Generating temporary table of filepaths to check")
+        cursor.execute("create temp table tocheck (orig_filepath text primary key)")
+        execute_values(
+            cursor,
+            "insert into tocheck (orig_filepath) values %s",
+            (tuple(tocheck_filepaths),),
+            page_size=1000,
+        )
+        logging.debug("Checking for filepaths not in transfer database")
+        query = sql.SQL(
+            "select orig_filepath from tocheck "
+            "where not exists "
+            "(select from transfer where orig_filepath = tocheck.orig_filepath)"
+        )
+        query_as_str = "  ".join(str(cursor.mogrify(query)).split())
+        logger.debug(f"Running SQL query: {query_as_str}")
+        cursor.execute(query)
+        not_transferred_filepaths = [r[0] for r in cursor.fetchall()]
+    logger.info(
+        f"Found {len(not_transferred_filepaths)} filepaths without entries in transfer database"
+    )
+
+    return not_transferred_filepaths
 
 
 def slack_notify_canary(webhook_url, duration):
