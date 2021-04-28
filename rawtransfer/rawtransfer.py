@@ -10,6 +10,8 @@ import logging
 import sys
 from logging import handlers
 
+import psycopg2
+
 import rawtransfer.utils
 from rawtransfer import utils, transfer
 from rawtransfer.utils import TransferError
@@ -275,7 +277,7 @@ def main(args=None):
 
     q = TaskQueue(
         num_workers=args_dict["workers"],
-        retry_on=(TransferError,),
+        retry_on=(TransferError, psycopg2.OperationalError),
         exception_callback=exception_callback,
     )
     e = RawDataTransferEventHandler(
