@@ -218,7 +218,7 @@ def not_transferred(source_directory, pattern, db_conn):
         execute_values(
             cursor,
             "insert into tocheck (source_filepath) values %s",
-            (tuple(tocheck_filepaths),),
+            [(f,) for f in tocheck_filepaths],
             page_size=1000,
         )
         logging.debug("Checking for filepaths not in transfer database")
