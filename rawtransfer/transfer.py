@@ -61,6 +61,9 @@ def verify_and_pack_fits(filepath):
         logger.info(f"{action.capitalize()} fits file {filepath}")
         retcode = subprocess_run([*executable, filepath])
         if retcode:
+            filepath_fail = f"{filepath}.fail"
+            logger.info(f"Moving {filepath} to {filepath_fail}")
+            shutil.move(filepath, filepath_fail)
             raise FITSFileError(f"FITS {action} failed for {filepath}")
 
     # Maintain the same atime, mtime, permission etc. on the compressed file
