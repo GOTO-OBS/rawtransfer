@@ -7,19 +7,19 @@ Service to transfer raw telescope data from a local filesystem to a remote data 
 
 Install and setup a python (3.6+) virtual environment at your favourite place:
 
-    ```bash
-    python -m venv .venv
-    source .venv/bin/activate
-    pip install --upgrade pip
-    ```
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install --upgrade pip
+```
 
 Clone the repo and install requirements:
 
-    ```bash
-    git clone https://github.com/GOTO-OBS/rawtransfer
-    cd rawtransfer 
-    pip install .
-    ```
+```bash
+git clone https://github.com/GOTO-OBS/rawtransfer
+cd rawtransfer 
+pip install .
+```
 
 This will create the `raw-transfer` console script accessible when your `.venv` is active.
 It can be run directly but is better suited as a service. To get help on all possible 
@@ -29,7 +29,6 @@ arguments run `raw-transfer -h`.
 
 Create the file `/etc/systemd/system/rawtransfer.service` with the below contents.
 You will need to replace the placeholder entries given in `{}`.
-:
 
 ```
 [Unit]

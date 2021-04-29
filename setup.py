@@ -5,7 +5,7 @@ with open("README.md", "r") as fh:
 
 setuptools.setup(
     name="rawtransfer",
-    version="0.2.0",
+    version="0.2.dev",
     author="Joe Lyman",
     author_email="joedlyman@gmail.com",
     description="Raw data transfer service",
