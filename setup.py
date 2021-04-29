@@ -5,14 +5,14 @@ with open("README.md", "r") as fh:
 
 setuptools.setup(
     name="rawtransfer",
-    version="0.1.dev",
+    version="0.2.0",
     author="Joe Lyman",
     author_email="joedlyman@gmail.com",
     description="Raw data transfer service",
     long_description=long_description,
     long_description_content_type="text/markdown",
     url="https://github.com/GOTO-OBS/rawtransfer",
-    download_url="https://github.com/GOTO-OBS/rawtransfer/archive/0.1.0.tar.gz",
+    download_url="https://github.com/GOTO-OBS/rawtransfer/archive/0.2.0.tar.gz",
     packages=setuptools.find_packages(),
     entry_points={"console_scripts": ["raw-transfer=rawtransfer.rawtransfer:main"]},
     install_requires=[

@@ -61,7 +61,7 @@ Wants=postgresql.service
 User=goto
 Environment=PYTHONUNBUFFERED=1
 Type=simple
-ExecStart=/home/goto/rawtransfer/.venv/bin/raw-transfer /data/images_dev goto@gotohead:/export/gotodata2/raw_dev \
+ExecStart=/home/goto/rawtransfer/.venv/bin/raw-transfer /data/images_dev goto@gotohead:/export/gotodata2/raw \
                  --pattern "t*_r*_ut*.fits" \
                  --suffix .done \
                  --header-card DATE-OBS
@@ -72,9 +72,10 @@ ExecStart=/home/goto/rawtransfer/.venv/bin/raw-transfer /data/images_dev goto@go
                  --workers 8 \
                  --ssh-controlmaster \
                  --canary-interval 15 \
-                 --backfill-interval 1200 \
                  --overwrite-unpacked-interval 600 \
+                 --backfill-interval 1200 \
                  --logfile /var/log/rawtransfer/rawtransfer.log \
+                 --slack-webhook-url "https://hooks.slack.com/services/super/secret" \
                  --verbose
 Restart=always
 RestartSec=5s
@@ -154,6 +155,11 @@ Once running (as a service or otherwise), `raw-transfer` performs the following 
 * If the task fails due to the inability to access any remote resource (e.g. a link goes down
   to the host/database), then it is reinserted into the task queue, and the task queue is paused
   until the [Canary](#Canary) returns successfully.
+* On an interval (`--backfill-interval 1200`) a back-filling function is called that will check for
+  files in the source directory that have a modification time in the previous 12 hour window which
+  do not have an entry in the transfer database (based on a search for matchin `source_filepath`
+  entries). Any found to be missing will be added for processing. The use of this **requires** the
+  use of a [database](#Database).
   
 
 ### Canary
@@ -165,7 +171,7 @@ triggers the pausing of the task queue until it next runs without exception.
 ### Database
 
 A database is used as the central truth of all transfers that occur. Its presence is not required,
-but it is strongly encourage as it is used to verify successful transfers and prevent collisions
+but it is **strongly** encouraged as it is used to verify successful transfers and prevent collisions
 in processing. The database operations were written with PostgreSQL in mind, but given the simple
 nature of the queries should work with other major (SQL) database flavours with little to no
 amendments.
@@ -177,7 +183,7 @@ must have a table `transfer` in the public schema. This table should be defined 
 ```
 create table transfer(
 sha1_hash varchar(40) primary key,                            -- sha1sum of raw data file
-source_filepath text,                                           -- filepath to original raw data file
+source_filepath text,                                         -- filepath to original raw data file
 file_created_at timestamp without time zone,                  -- UTC time that original file was created
 file_transferred_at timestamp without time zone,              -- UTC time that file transfer completed
 filepath text,                                                -- filepath to transferred raw data file
@@ -186,6 +192,6 @@ run int,                                                      -- run number of r
 ut smallint,                                                  -- ut number of raw data scraped from filename
 created_at timestamp without time zone default now() not null -- UTC time that database record was created
 );
-create index on transfer (source_filepath);                     -- Not necessary, but wise
+create index on transfer (source_filepath);                   -- Not necessary, but wise
 create index on transfer (file_transferred_at);               -- Not necessary, but wise
 ```
