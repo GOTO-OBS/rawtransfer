@@ -54,18 +54,6 @@ def main(args=None):
         help="Glob-style file pattern(s) matching for raw data.",
     )
     parser.add_argument(
-        "--suffix",
-        "-s",
-        type=str,
-        default=None,
-        help="Suffix of files used to denote the presence of an actual raw "
-        "data file of interest. This can prevent issues due to "
-        "processing a file while it is still being written, by having "
-        "the programme creating the raw data perform touch a file of the "
-        "same name with this suffix once the file is finished with. "
-        "If None then this step is ignored.",
-    )
-    parser.add_argument(
         "--header-card",
         "-hc",
         type=str,
@@ -94,7 +82,6 @@ def main(args=None):
         default=8,
         help="Number of threads used for processing raw data.",
     )
-
     parser.add_argument(
         "--ssh-controlmaster",
         "-sshcm",
@@ -107,7 +94,6 @@ def main(args=None):
         "multiplexing for all connections, please specify it in your "
         "~/.ssh/config file instead.",
     )
-
     parser.add_argument(
         "--canary-interval",
         "-ci",
@@ -116,7 +102,6 @@ def main(args=None):
         help="Interval at which to run canary for checking remote resources "
         "are accessible. Set to <=0 to turn off checking resources.",
     )
-
     parser.add_argument(
         "--backfill-interval",
         "-bi",
@@ -130,7 +115,6 @@ def main(args=None):
         "being transferred. Set to <=0 to turn off regular "
         "back-filling.",
     )
-
     parser.add_argument(
         "--overwrite-unpacked-interval",
         "-oi",
@@ -139,7 +123,17 @@ def main(args=None):
         help="Interval at which to overwrite a source raw data file with its "
         "compressed, packed version. Set to <= 0 turn off overwriting.",
     )
-
+    parser.add_argument(
+        "--file-creation-not-atomic",
+        action="store_true",
+        help="If this value is set, when a new file is found in "
+             "`source_directory`, the event handler will monitor its size"
+             "until it is no longer increasing, as a sign the file writing "
+             "is complete. This imposes significant rate limit on the "
+             "processing speed of newly created files. Ideally raw files"
+             "should be created using a `mv`-like command, once a temp"
+             "file has been written.",
+    )
     parser.add_argument(
         "--logfile",
         "-l",
@@ -149,7 +143,6 @@ def main(args=None):
         "at midnight UTC and are kept for 10 days. The logfile will always "
         "have DEBUG verbosity.",
     )
-
     parser.add_argument(
         "--slack-webhook-url",
         type=str,
@@ -157,7 +150,6 @@ def main(args=None):
         help="A Slack webhook url which is used to post notifications"
         "about exceptions and problems with remote resources.",
     )
-
     parser.add_argument(
         "--verbose",
         "-v",
@@ -283,7 +275,7 @@ def main(args=None):
     e = RawDataTransferEventHandler(
         pattern=args_dict["pattern"],
         func=transfer_file_partial,
-        suffix=args_dict["suffix"],
+        atomic=not args_dict["file_creation_not_atomic"],
         task_queue=q,
     )
     w = Watcher(

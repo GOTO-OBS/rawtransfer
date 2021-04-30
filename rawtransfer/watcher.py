@@ -146,51 +146,45 @@ class RawDataTransferEventHandler(PatternMatchingEventHandler):
     func : callable
         A callable to be invoked for processing each file that is found.
         Must take a single argument - the filepath of the file.
-    suffix : str, optional
-        A suffix used to denote the existance and sucessful creation of
-        a large file. If not `None`, `suffix` is appended to all `pattern`s
-        to form the actual file patterns used when monitoring for new files.
-        If not provided the event handler enters a loop to continually check
-        until the file size is not longer changing, before processing.
+    atomic : bool, optional
+        Denotes whether files being watched are created atomically. If
+        this is `False` the processing invokes a safety catch to monitor
+        the file size until it is unchanging to indicate file writing is
+        complete.
     task_queue : TaskQueue
         The queue used to manage processing tasks in threads. If `None` then
         a TaskQueue with one thread will be created.
     """
 
-    def __init__(self, pattern, func, suffix=None, task_queue=None):
+    def __init__(self, pattern, func, atomic=True, task_queue=None):
         logger.info(
-            f"Starting RawDataTransferEventHandler with {pattern} patterns and {suffix} suffix"
+            f"Starting RawDataTransferEventHandler with patterns {pattern} and atomic {atomic}"
         )
 
-        self.pattern = pattern
+        # Alter patterns to search recursively
+        self.pattern = [f"*/{p}" for p in self.pattern]
+        self.atomic = atomic
         self.func = func
-        self.suffix = suffix
-        if self.suffix is not None:
-            self.patterns_suffix = [f"*/{p}{self.suffix}" for p in self.pattern]
-        else:
-            self.patterns_suffix = [f"*/{p}" for p in self.pattern]
         self.task_queue = task_queue or TaskQueue(1)
 
         super().__init__(
-            patterns=self.patterns_suffix, ignore_directories=True,
+            patterns=self.pattern, ignore_directories=True,
         )
 
     def on_created(self, event):
         """Called whenever a file matching the pattern is created"""
         logger.info(f"File {event.src_path} was created")
-        if self.suffix is None:
+        if not self.atomic:
             # File creation signal could be sent before transfer is complete
             file_size = -1
             new_file_size = os.path.getsize(event.src_path)
             while file_size != new_file_size:
                 file_size = new_file_size
-                time.sleep(0.05)
+                time.sleep(0.02)
             logger.info(f"File {event.src_path} transfer appears to be complete")
         self.process(event.src_path)
 
     def process(self, filepath):
-        # Obtain the filepath of the actual file of interest, in case using a suffix
-        filepath = filepath.rstrip(self.suffix or "")
         logger.info(f"Adding processing of {filepath} to task queue")
         self.task_queue.add_task(
             self.func, filepath,
@@ -315,14 +309,14 @@ class Watcher:
 
     def __start(self):
         logger.info(
-            f"Watching {self.directory} for new files matching {self.event_handler.patterns_suffix}"
+            f"Watching {self.directory} for new files matching {self.event_handler.pattern}"
         )
         self.__event_observer.schedule(self.event_handler, self.directory, recursive=True)
         self.__event_observer.start()
 
     def __stop(self):
         logger.info(
-            f"Stopping watching {self.directory} for new files matching {self.event_handler.patterns_suffix}"
+            f"Stopping watching {self.directory} for new files matching {self.event_handler.pattern}"
         )
         self.__event_observer.stop()
         self.__event_observer.join()

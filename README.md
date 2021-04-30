@@ -62,7 +62,6 @@ Environment=PYTHONUNBUFFERED=1
 Type=simple
 ExecStart=/home/goto/rawtransfer/.venv/bin/raw-transfer /data/images_dev goto@gotohead:/export/gotodata2/raw \
                  --pattern "t*_r*_ut*.fits" \
-                 --suffix .done \
                  --header-card DATE-OBS
                  --db-host gotohead \
                  --db-user goto \
@@ -125,19 +124,16 @@ Once running (as a service or otherwise), `raw-transfer` performs the following 
 * Sets up a task queue with multiple thread workers (`--workers 8`) to hold and perform the processing tasks. 
 * Sets up a [watchdog](https://github.com/gorakhargosh/watchdog) observer to
   monitor the source directory (`/data/images`) for new files matching some glob-style pattern 
-  (`--pattern "t*_r*_ut*.fits"`). Since there can be race conditions between the writing of the newly created 
-  file and initiating transfer, there are two options:
-  * If a file suffix is provided (`--suffix .done`) the observer is *actually* looking for files matching
-    `[pattern][suffix]` (i.e. in the example case: `"t*_r*_ut*.fits.done"`), once such a file
-    exists it assumes the file without this suffix is ready for processing. (Your raw data
-    creation programme could `touch` this suffix'ed file once it has finished writing.)
+  (`--pattern "t*_r*_ut*.fits"`). The creation of these files should ideally be atomic. If not
+  then set the appropriate flag (`--file-creation-not-atomic`), which will cause the following
+  behaviour:
   * The event handler, upon seeing a new file, will check the size of the file with small sleeps
     between. Once the file size is not increasing, it assumes writing is complete.
-  The latter option has much more potential to backfire, as well as slowing the overall processing 
-  due to checking each new file size sequentially. The former option, using the `--suffix/-s`
-  argument, is therefore strongly encouraged.  
+    
+  This latter option has much more potential to backfire, as well as slowing the overall processing 
+  due to checking each new file size sequentially.
 * A task to process the file and transfer it to a remote location (`goto@gotohead:/export/gotodata2/raw`)
-  is passed to the task queue. Once a thread is available it will start processing the file
+  is passed to the task queue. Once a thread is available, it will start processing the file
   * If the transfer relies on remote resources of a host (`goto@gotohead`) and/or database 
     (`--db-host goto` etc.), it will check these are available.
   * The file is checked for integrity and packed (compressed)
