@@ -124,14 +124,12 @@ Once running (as a service or otherwise), `raw-transfer` performs the following 
 * Sets up a task queue with multiple thread workers (`--workers 8`) to hold and perform the processing tasks. 
 * Sets up a [watchdog](https://github.com/gorakhargosh/watchdog) observer to
   monitor the source directory (`/data/images`) for new files matching some glob-style pattern 
-  (`--pattern "t*_r*_ut*.fits"`). The creation of these files should ideally be atomic. If not
-  then set the appropriate flag (`--file-creation-not-atomic`), which will cause the following
-  behaviour:
-  * The event handler, upon seeing a new file, will check the size of the file with small sleeps
-    between. Once the file size is not increasing, it assumes writing is complete.
-    
-  This latter option has much more potential to backfire, as well as slowing the overall processing 
-  due to checking each new file size sequentially.
+  (`--pattern "t*_r*_ut*.fits"`). The creation of these files should ideally be atomic - i.e.
+  created by a `mv`-like operation after writing to a temporary filename. If not and they are
+  created and then writtent to the event handler will teratively check the file size, waiting
+  a small time between (`--patience`). Once the fize size is unchanging it assumes the writing
+  is complete. This method is more prone to backfire, as well as significantly slowing the overall
+  processing.
 * A task to process the file and transfer it to a remote location (`goto@gotohead:/export/gotodata2/raw`)
   is passed to the task queue. Once a thread is available, it will start processing the file
   * If the transfer relies on remote resources of a host (`goto@gotohead`) and/or database 

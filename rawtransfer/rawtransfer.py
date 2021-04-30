@@ -124,15 +124,14 @@ def main(args=None):
         "compressed, packed version. Set to <= 0 turn off overwriting.",
     )
     parser.add_argument(
-        "--file-creation-not-atomic",
-        action="store_true",
-        help="If this value is set, when a new file is found in "
-             "`source_directory`, the event handler will monitor its size"
-             "until it is no longer increasing, as a sign the file writing "
-             "is complete. This imposes significant rate limit on the "
-             "processing speed of newly created files. Ideally raw files"
-             "should be created using a `mv`-like command, once a temp"
-             "file has been written.",
+        "--patience",
+        type=float,
+        default=0.02,
+        help="If a newly-created file in `source_directory` does not change"
+             "in size after this many seconds, it is assumed that the file "
+             "has finished being written. This is to prevent processing "
+             "before file completion. The better method is to create raw "
+             "data atomically via a `mv`-like command."
     )
     parser.add_argument(
         "--logfile",
@@ -275,7 +274,7 @@ def main(args=None):
     e = RawDataTransferEventHandler(
         pattern=args_dict["pattern"],
         func=transfer_file_partial,
-        atomic=not args_dict["file_creation_not_atomic"],
+        patience=args_dict["patience"],
         task_queue=q,
     )
     w = Watcher(

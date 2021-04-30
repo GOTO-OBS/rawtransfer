@@ -9,6 +9,7 @@ from typing import Optional
 import humanize as humanize
 from watchdog.events import PatternMatchingEventHandler
 from watchdog.observers.polling import PollingObserver
+from watchdog.utils.patterns import match_any_paths
 
 from rawtransfer import utils
 
@@ -146,40 +147,45 @@ class RawDataTransferEventHandler(PatternMatchingEventHandler):
     func : callable
         A callable to be invoked for processing each file that is found.
         Must take a single argument - the filepath of the file.
-    atomic : bool, optional
-        Denotes whether files being watched are created atomically. If
-        this is `False` the processing invokes a safety catch to monitor
-        the file size until it is unchanging to indicate file writing is
-        complete.
+    patience : float, optional
+        If a created file's size is unchanged after this many seconds, it is
+        assumed that the file has finished being written.
     task_queue : TaskQueue
         The queue used to manage processing tasks in threads. If `None` then
         a TaskQueue with one thread will be created.
     """
 
-    def __init__(self, pattern, func, atomic=True, task_queue=None):
+    def __init__(self, pattern, func, patience=0.02, task_queue=None):
         logger.info(
-            f"Starting RawDataTransferEventHandler with patterns {pattern} and atomic {atomic}"
+            f"Starting RawDataTransferEventHandler with patterns {pattern}"
         )
-
-        # Alter patterns to search recursively
-        self.pattern = [f"*/{p}" for p in pattern]
-        self.atomic = atomic
+        self.patience = patience
         self.func = func
         self.task_queue = task_queue or TaskQueue(1)
 
         super().__init__(
-            patterns=self.pattern, ignore_directories=True,
+            patterns=pattern, ignore_directories=True,
         )
+
+    def on_moved(self, event):
+        """Called whenever a file is moved to a matching pattern"""
+        # Only files moved *to* at matching pattern should be processed
+        if match_any_paths([event.dest_path],
+                           included_patterns=self.patterns,
+                           excluded_patterns=self.ignore_patterns,
+                           case_sensitive=self.case_sensitive):
+            logger.info(f"File {event.src_path} was moved to {event.dest_path}")
+            self.process(event.dest_path)
 
     def on_created(self, event):
         """Called whenever a file matching the pattern is created"""
         logger.info(f"File {event.src_path} was created")
-        if not self.atomic:
+        if self.patience:
             # File creation signal could be sent before transfer is complete
             file_size = -1
             while file_size != os.path.getsize(event.src_path):
                 file_size = os.path.getsize(event.src_path)
-                time.sleep(0.02)
+                time.sleep(self.patience)
             logger.info(f"File {event.src_path} transfer appears to be complete")
         self.process(event.src_path)
 
@@ -308,14 +314,14 @@ class Watcher:
 
     def __start(self):
         logger.info(
-            f"Watching {self.directory} for new files matching {self.event_handler.pattern}"
+            f"Watching {self.directory} for new files matching {self.event_handler.patterns}"
         )
         self.__event_observer.schedule(self.event_handler, self.directory, recursive=True)
         self.__event_observer.start()
 
     def __stop(self):
         logger.info(
-            f"Stopping watching {self.directory} for new files matching {self.event_handler.pattern}"
+            f"Stopping watching {self.directory} for new files matching {self.event_handler.patterns}"
         )
         self.__event_observer.stop()
         self.__event_observer.join()
