@@ -50,7 +50,7 @@ def main(args=None):
         "-p",
         type=str,
         nargs="+",
-        default="*.fits",
+        default=["*.fits"],
         help="Glob-style file pattern(s) matching for raw data.",
     )
     parser.add_argument(
