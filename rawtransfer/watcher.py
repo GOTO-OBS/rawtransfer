@@ -177,9 +177,8 @@ class RawDataTransferEventHandler(PatternMatchingEventHandler):
         if not self.atomic:
             # File creation signal could be sent before transfer is complete
             file_size = -1
-            new_file_size = os.path.getsize(event.src_path)
-            while file_size != new_file_size:
-                file_size = new_file_size
+            while file_size != os.path.getsize(event.src_path):
+                file_size = os.path.getsize(event.src_path)
                 time.sleep(0.02)
             logger.info(f"File {event.src_path} transfer appears to be complete")
         self.process(event.src_path)
