@@ -162,7 +162,7 @@ class RawDataTransferEventHandler(PatternMatchingEventHandler):
         )
 
         # Alter patterns to search recursively
-        self.pattern = [f"*/{p}" for p in self.pattern]
+        self.pattern = [f"*/{p}" for p in pattern]
         self.atomic = atomic
         self.func = func
         self.task_queue = task_queue or TaskQueue(1)
