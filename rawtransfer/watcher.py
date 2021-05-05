@@ -8,7 +8,7 @@ from typing import Optional
 
 import humanize as humanize
 from watchdog.events import PatternMatchingEventHandler
-from watchdog.observers.polling import PollingObserver
+from watchdog.observers import Observer
 from watchdog.utils.patterns import match_any_paths
 
 from rawtransfer import utils
@@ -276,7 +276,7 @@ class Watcher:
         self._canary_success = True
         self._canary_status_time = time.time()
 
-        self.__event_observer = PollingObserver()
+        self.__event_observer = Observer()
 
     @property
     def canary_status_duration(self):
