@@ -169,7 +169,11 @@ class RawDataTransferEventHandler(PatternMatchingEventHandler):
 
     def on_moved(self, event):
         """Called whenever a file is moved to a matching pattern"""
-        # Only files moved *to* at matching pattern should be processed
+        # Move operations are made by the overwrite unpacked - here we
+        # ignore them
+        if event.src_path.endswith(".fz"):
+            return
+        # Only files moved *to* a matching pattern should be processed
         if match_any_paths([event.dest_path],
                            included_patterns=self.patterns,
                            excluded_patterns=self.ignore_patterns,
