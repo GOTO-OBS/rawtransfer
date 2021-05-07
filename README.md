@@ -125,11 +125,11 @@ Once running (as a service or otherwise), `raw-transfer` performs the following 
 * Sets up a [watchdog](https://github.com/gorakhargosh/watchdog) observer to
   monitor the source directory (`/data/images`) for new files matching some glob-style pattern 
   (`--pattern "t*_r*_ut*.fits"`). The creation of these files should ideally be atomic - i.e.
-  created by a `mv`-like operation after writing to a temporary filename. If not and they are
-  created and then writtent to the event handler will teratively check the file size, waiting
-  a small time between (`--patience`). Once the fize size is unchanging it assumes the writing
-  is complete. This method is more prone to backfire, as well as significantly slowing the overall
-  processing.
+  created by a `mv`-like operation after writing to a temporary filename. If not, and they are
+  created and then written, the event handler will iteratively check the file size, waiting
+  a short time between (`--patience`). Once the fize size is unchanging, it assumes the writing
+  is complete. This latter method is more prone to backfire, as well as significantly slowing the 
+  overall processing.
 * A task to process the file and transfer it to a remote location (`goto@gotohead:/export/gotodata2/raw`)
   is passed to the task queue. Once a thread is available, it will start processing the file
   * If the transfer relies on remote resources of a host (`goto@gotohead`) and/or database 
@@ -188,3 +188,14 @@ created_at timestamp without time zone default now() not null -- UTC time that d
 create index on transfer (source_filepath);                   -- Not necessary, but wise
 create index on transfer (file_transferred_at);               -- Not necessary, but wise
 ```
+
+## Gotchas
+
+The directory to monitor should ideally be local device in order to react to inotify events. Monitoring 
+a remote device, mounted via NFS for example, is possible, but this will invoke a simple polling observer,
+and the events captured are prone to races.
+  * For example, if the raw data producer write to a temporary file and then moves to a final file, in
+    order to make file-creation atomic, this process can look like both a `move` or `create` event to
+    a polling observer, depending on where it polls the file system with respect to the temporary file
+    creation and move operations. One solution is to create the temporary file in a distinct (unwatched)
+    directory first, and move it into the watched `source_directory` when complete.
