@@ -108,6 +108,7 @@ class TaskQueue(queue.Queue):
             task_func(*args, **kwargs)
         except self.retry_on as exception:
             logger.info(f"Got an expected exception {type(exception)} from task")
+            logger.debug("", exc_info=True)
             logging.info("Pausing task queue")
             self.pause()
             logger.info("Re-adding task to queue")
