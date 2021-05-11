@@ -109,7 +109,7 @@ class TaskQueue(queue.Queue):
         except self.retry_on as exception:
             logger.info(f"Got an expected exception {type(exception)} from task")
             logger.debug("", exc_info=True)
-            logging.info("Pausing task queue")
+            logger.info("Pausing task queue")
             self.pause()
             logger.info("Re-adding task to queue")
             self.add_task(task_func, args, kwargs)
@@ -364,7 +364,7 @@ class Watcher:
         if self.backfill is None:
             return
         if not self.canary_success:
-            logging.debug("Skipping backfill since canary is failing")
+            logger.debug("Skipping backfill since canary is failing")
         logger.info("Running backfill")
         not_transferred_filepaths = self.backfill()
         for not_transferred_filepath in not_transferred_filepaths:
