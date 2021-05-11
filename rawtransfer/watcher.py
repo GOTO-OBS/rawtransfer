@@ -112,7 +112,7 @@ class TaskQueue(queue.Queue):
             logger.info("Pausing task queue")
             self.pause()
             logger.info("Re-adding task to queue")
-            self.add_task(task_func, args, kwargs)
+            self.add_task(task_func, *args, **kwargs)
         except Exception as exception:
             message = f"Got an unexpected exception while running {str_signature}"
             logger.exception(message)
