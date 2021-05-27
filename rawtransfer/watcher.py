@@ -365,6 +365,7 @@ class Watcher:
             return
         if not self.canary_success:
             logger.debug("Skipping backfill since canary is failing")
+            return
         logger.info("Running backfill")
         not_transferred_filepaths = self.backfill()
         for not_transferred_filepath in not_transferred_filepaths:
