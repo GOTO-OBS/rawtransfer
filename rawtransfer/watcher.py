@@ -339,7 +339,7 @@ class Watcher:
         # noinspection PyBroadException
         try:
             self.canary()
-        except Exception:  # as exc
+        except Exception:
             logger.exception("Canary raised exception")
             self.task_queue.pause()
             # Assume no access to outside world so no point trying to notify
@@ -367,6 +367,11 @@ class Watcher:
             logger.debug("Skipping backfill since canary is failing")
             return
         logger.info("Running backfill")
-        not_transferred_filepaths = self.backfill()
-        for not_transferred_filepath in not_transferred_filepaths:
-            self.event_handler.process(not_transferred_filepath)
+        # noinspection PyBroadException
+        try:
+            not_transferred_filepaths = self.backfill()
+        except Exception:
+            logger.exception("Skipping backfill due to raised exception")
+        else:
+            for not_transferred_filepath in not_transferred_filepaths:
+                self.event_handler.process(not_transferred_filepath)
