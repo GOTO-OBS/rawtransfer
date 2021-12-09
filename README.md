@@ -25,6 +25,12 @@ This will create the `raw-transfer` console script accessible when your `.venv` 
 It can be run directly but is better suited as a service. To get help on all possible 
 arguments run `raw-transfer -h`.
 
+### Configuration
+
+In order to run as an unattended service, but also even from the command line, you will need to:
+* set up passwordless ssh access to the remote data centre.
+* populate the `~/.pgpass` file of the user to be running `raw-transfer` with the database credentials. 
+
 ### Set up systemd service
 
 Create the file `/etc/systemd/system/rawtransfer.service` with the below contents.
@@ -194,7 +200,7 @@ create index on transfer (file_transferred_at);               -- Not necessary, 
 The directory to monitor should ideally be local device in order to react to inotify events. Monitoring 
 a remote device, mounted via NFS for example, is possible, but this will invoke a simple polling observer,
 and the events captured are prone to races.
-  * For example, if the raw data producer write to a temporary file and then moves to a final file, in
+  * For example, if the raw data producer writes to a temporary file and then moves to a final file, in
     order to make file-creation atomic, this process can look like both a `move` or `create` event to
     a polling observer, depending on where it polls the file system with respect to the temporary file
     creation and move operations. One solution is to create the temporary file in a distinct (unwatched)
