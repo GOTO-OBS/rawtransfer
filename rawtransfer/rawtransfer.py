@@ -46,6 +46,13 @@ def main(args=None):
         "except where being used to indicate a remote host.",
     )
     parser.add_argument(
+        "--backfill-only",
+        "--bo",
+        action="store_true",
+        help="Only perform a single backfill operation to complete missed transfers."
+        "This will prevent starting the watcher mode.",
+    )
+    parser.add_argument(
         "--pattern",
         "-p",
         type=str,
@@ -99,39 +106,51 @@ def main(args=None):
         "-ci",
         type=int,
         default=15,
-        help="Interval at which to run canary for checking remote resources "
-        "are accessible. Set to <=0 to turn off checking resources.",
+        help="Interval in seconds at which to run canary for checking remote "
+        "resources are accessible. Set to <=0 to turn off checking resources.",
+    )
+    parser.add_argument(
+        "--backfill-hours",
+        "--bh",
+        type=float,
+        default=12.0,
+        help="Number of hours ago to search for files during any backfill "
+        "(either a single backfill or during a full run of the watcher).",
     )
     parser.add_argument(
         "--backfill-interval",
         "-bi",
         type=int,
         default=1200,
-        help="Interval at which to run regular back-filling of missed "
-        "transfers. This requires the use of a database. The "
+        help="Interval in seconds at which to run regular back-filling of "
+        "missed transfers. This requires the use of a database. The "
         "backfill will look back 12 hours for file created that have "
         "not been transferred. A short recency window is added to "
         "prevent attempting duplicate processing for files currently "
         "being transferred. Set to <=0 to turn off regular "
-        "back-filling.",
+        "back-filling. (Note this is separate to the --backfill-only "
+        "option, which will run back-filling once. This setting is "
+        "to ensure continuous back-filling occurs whilst in watcher "
+        "mode in case of resource downtime.)",
     )
     parser.add_argument(
         "--overwrite-unpacked-interval",
         "-oi",
         type=int,
         default=600,
-        help="Interval at which to overwrite a source raw data file with its "
-        "compressed, packed version. Set to <= 0 turn off overwriting.",
+        help="Interval in seconds at which to overwrite a source raw "
+        "data file with its compressed, packed version. Set to <= 0 "
+        "turn off overwriting.",
     )
     parser.add_argument(
         "--patience",
         type=float,
         default=0.02,
         help="If a newly-created file in `source_directory` does not change"
-             "in size after this many seconds, it is assumed that the file "
-             "has finished being written. This is to prevent processing "
-             "before file completion. The better method is to create raw "
-             "data atomically via a `mv`-like command."
+        "in size after this many seconds, it is assumed that the file "
+        "has finished being written. This is to prevent processing "
+        "before file completion. The better method is to create raw "
+        "data atomically via a `mv`-like command.",
     )
     parser.add_argument(
         "--logfile",
@@ -257,6 +276,7 @@ def main(args=None):
                 rawtransfer.utils.not_transferred,
                 source_directory=args_dict["source_directory"],
                 pattern=args_dict["pattern"],
+                since_hours_ago=args_dict["backfill_hours"],
                 db_conn=db_conn_info,
             ),
             rawtransfer.utils.not_transferred,
@@ -277,6 +297,15 @@ def main(args=None):
         patience=args_dict["patience"],
         task_queue=q,
     )
+
+    if args_dict["backfill_only"]:
+        logger.info(f"Starting single back-filling operation")
+        not_transferred_filepaths = backfill_f()
+        for not_transferred_filepath in not_transferred_filepaths:
+            e.process(not_transferred_filepath)
+        logger.info("Back-filling operation complete")
+        return
+
     w = Watcher(
         directory=args_dict["source_directory"],
         event_handler=e,

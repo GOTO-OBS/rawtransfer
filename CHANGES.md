@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2022-05
+ - Added option to perform single backfilling operation via `--backfill-only` argument
+ - Added `--backfill-hours` argument to control length of any backfilling operation
+
 ## [0.2.2] - 2021-05
  - Changelog added!
  - Bug fix: Backfill will now actually skip when canary is failing

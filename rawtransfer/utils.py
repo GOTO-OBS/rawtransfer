@@ -151,7 +151,7 @@ def overwrite_unpacked_func(source_directory):
 
 
 @with_db_conn()
-def not_transferred(source_directory, pattern, db_conn):
+def not_transferred(source_directory, pattern, since_hours_ago, db_conn):
     """
     Return filepaths missing from transfer database in a time window.
 
@@ -166,6 +166,8 @@ def not_transferred(source_directory, pattern, db_conn):
         Directory in which to search for files.
     pattern : Sequence
         Glob-style file pattern(s) matching for raw data.
+    since_hours_ago : float
+        The number of hours to search back from the current time.
     db_conn : psycopg2.extensions.connection or dict
         The raw transfer database connection or a dictionary of database
         connection information to create one from. The @with_db_conn will
@@ -178,7 +180,7 @@ def not_transferred(source_directory, pattern, db_conn):
         empty list if none are found.
     """
     now = datetime.utcnow()
-    start_time = now - timedelta(hours=12)
+    start_time = now - timedelta(hours=since_hours_ago)
     end_time = now - timedelta(seconds=BACKFILL_RECENCY_WINDOW)
     logger.debug(
         f"Searching for missing transfer of files last modified between {start_time} and "
