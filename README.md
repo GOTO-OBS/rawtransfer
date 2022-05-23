@@ -120,6 +120,8 @@ be available on the local machine.
 
 `fitscheck` (this is installed as part of `astropy` and so should be available anyway)
 
+A first check of the service is to ensure these binaries are available.
+
 ## Description
 
 In plain-English the steps of the programme are given below, the example arguments from

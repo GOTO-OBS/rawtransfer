@@ -27,6 +27,9 @@ def main(args=None):
     Linked via the console script `raw-transfer`, which is
     available upon installation of the package.
     """
+    # Check that the find, fitscheck and fpack binaries are available
+    utils.check_binaries(("find", "fitscheck", "fpack"))
+
     parser = argparse.ArgumentParser(
         description="Raw data transfer manager.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,

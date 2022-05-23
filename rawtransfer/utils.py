@@ -31,6 +31,15 @@ class TransferError(Exception):
     pass
 
 
+def check_binaries(binaries):
+    """Raises error if any of the binaries in the list are not found."""
+    for binary in binaries:
+        if shutil.which(binary) is None:
+            raise RuntimeError(
+                f"Command `{binary}` was not found - ensure it is " f"installed and the system PATH"
+            )
+
+
 def stringify_signature(task_fn, args=None, kwargs=None):
     """Return a human-readable string of a function call."""
     args = args or ()
