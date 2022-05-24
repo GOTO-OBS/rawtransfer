@@ -306,6 +306,7 @@ def main(args=None):
         not_transferred_filepaths = backfill_f()
         for not_transferred_filepath in not_transferred_filepaths:
             e.process(not_transferred_filepath)
+        e.task_queue.join()
         logger.info("Back-filling operation complete")
         return
 
