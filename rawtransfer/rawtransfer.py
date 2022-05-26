@@ -7,6 +7,7 @@ monitor for new files and initate their transfer.
 import argparse
 import functools
 import logging
+import subprocess
 import sys
 from logging import handlers
 
@@ -291,8 +292,10 @@ def main(args=None):
 
     q = TaskQueue(
         num_workers=args_dict["workers"],
-        retry_on=(TransferError, psycopg2.OperationalError),
+        pause_on=(TransferError, psycopg2.OperationalError),
+        retry_on=(subprocess.TimeoutExpired,),
         exception_callback=exception_callback,
+        exception_callback_on_retry=True,
     )
     e = RawDataTransferEventHandler(
         pattern=args_dict["pattern"],

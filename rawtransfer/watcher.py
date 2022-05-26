@@ -31,29 +31,39 @@ class TaskQueue(queue.Queue):
     ----------
     num_workers : int
         Number of threaded workers to use for processing the queue
-    retry_on : tuple, optional
+    pause_on : tuple, optional
         A tuple of exception types that, if raised during a task's running
         will pause the queue and cause that task to be re-added to the queue.
-        It is the reponsibility of the actor inoking TaskQueue to resume the
+        It is the reponsibility of the actor invoking TaskQueue to resume the
         queue once the issue is resolved.
+    retry_on : tuple, optional
+        A tuple of exception types that, if raised during a task's running
+        will cause the task to be re-added to the queue immediately.
     exception_callback : callable, optional
         Callable to be invoked when an unexpected exception is raised during
         the running of a task (i.e. an exception that is not in `retry_on`).
         Should have the following call signature:
         `exception_callback(message, exception)`.
+    exception_callback_on_retry : bool
+        Whether to call `exception_callback` whenever a `retry_on` exception
+        is captured.
     """
 
     def __init__(
         self,
         num_workers: int,
+        pause_on: Optional[tuple] = None,
         retry_on: Optional[tuple] = None,
         exception_callback: Optional[callable] = None,
+        exception_callback_on_retry: bool = True,
     ):
         super().__init__()
         logger.info(f"Starting TaskQueue with {num_workers} workers")
         self.num_workers = num_workers
-        self.retry_on = retry_on
+        self.retry_on = pause_on
+        self.retry_on_immediate = retry_on
         self.exception_callback = exception_callback
+        self.exception_callback_on_retry = exception_callback_on_retry
 
         self._is_paused = False
 
@@ -112,6 +122,13 @@ class TaskQueue(queue.Queue):
             logger.info("Pausing task queue")
             self.pause()
             logger.info("Re-adding task to queue")
+            self.add_task(task_func, *args, **kwargs)
+        except self.retry_on_immediate as exception:
+            message = f"Got an exception {type(exception)} from task - re-adding to queue"
+            logger.info(message)
+            logger.debug("", exc_info=True)
+            if self.exception_callback is not None and self.exception_callback_on_retry:
+                self.exception_callback(message, exception)
             self.add_task(task_func, *args, **kwargs)
         except Exception as exception:
             message = f"Got an unexpected exception while running {str_signature}"
