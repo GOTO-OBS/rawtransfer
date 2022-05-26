@@ -1,15 +1,10 @@
 import setuptools
 
-with open("README.md", "r") as fh:
-    long_description = fh.read()
-
 setuptools.setup(
     name="rawtransfer",
-    version="0.4.2",
     author="Joe Lyman",
     author_email="joedlyman@gmail.com",
     description="Raw data transfer service",
-    long_description=long_description,
     long_description_content_type="text/markdown",
     url="https://github.com/GOTO-OBS/rawtransfer",
     packages=setuptools.find_packages(),

@@ -4,12 +4,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.4.3] - 2022-06
+## [0.3.4] - 2022-06
  - Canary function will not use ssh ControlMaster options ever since this can cause delays
    in determining the status of the connection to the same length as ControlPersist (curently 
    5min), instead of ConnectTimeout (5 sec).
 
-## [0.4.2] - 2022-05
+## [0.3.3] - 2022-05
  - Will now automatically reinsert any copy timeout tasks immdiately back into the queue
 
 ## [0.3.2] - 2022-05
