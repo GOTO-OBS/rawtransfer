@@ -111,10 +111,13 @@ def ensure_database_reachable(db_conn):
         cursor.execute("select 1")
 
 
-def canary_func(host=None, db_conn=None, ssh_controlmaster=True):
+def canary_func(host=None, db_conn=None):
     """A canary function that will raise errors if remote resource(s) fail"""
     if host:
-        ensure_host_reachable(host, ssh_controlmaster=ssh_controlmaster)
+        # Explicitly do not use ssh controlmaster here since we do not connect
+        # using a lingering, interrupted connection - this affects ConnectTimeout
+        # being triggered
+        ensure_host_reachable(host, ssh_controlmaster=False)
     if db_conn is not None:
         ensure_database_reachable(db_conn)
     logger.debug("Canary passed successfully")

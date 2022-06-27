@@ -251,7 +251,6 @@ def main(args=None):
                 utils.canary_func,
                 host=destination_host,
                 db_conn=db_conn_info,
-                ssh_controlmaster=args_dict["ssh_controlmaster"],
             ),
             utils.canary_func,
         )
