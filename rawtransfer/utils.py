@@ -14,10 +14,6 @@ from rawtransfer.database import with_db_conn, db_curs
 
 logger = logging.getLogger(__name__)
 
-# minimum age of a file in seconds before being considered
-OVERWRITE_UNPACKED_RECENCY_WINDOW = 300
-BACKFILL_RECENCY_WINDOW = 300
-
 
 class FITSFileError(Exception):
     pass
@@ -123,12 +119,24 @@ def canary_func(host=None, db_conn=None):
     logger.debug("Canary passed successfully")
 
 
-def overwrite_unpacked_func(source_directory):
-    """Replaces the original source files with packed versions after a delay."""
+def overwrite_unpacked_func(source_directory, since_hours_ago, recency_window_seconds):
+    """
+    Replace original source files with packed versions in a time window.
+
+    Parameters
+    ----------
+    source_directory : str
+        Directory in which to search for files.
+    since_hours_ago : float
+        The number of hours to search back from the current time.
+    recency_window_seconds : int
+        Only files last modified at least this many seconds ago will be
+        found.
+    """
 
     now = datetime.utcnow()
-    start_time = now - timedelta(hours=12)
-    end_time = now - timedelta(seconds=OVERWRITE_UNPACKED_RECENCY_WINDOW)
+    start_time = now - timedelta(hours=since_hours_ago)
+    end_time = now - timedelta(seconds=recency_window_seconds)
     logger.debug(
         f"Searching for copied files last modified between {start_time} and " f"{end_time} (UTC)"
     )
@@ -163,7 +171,9 @@ def overwrite_unpacked_func(source_directory):
 
 
 @with_db_conn()
-def not_transferred(source_directory, pattern, since_hours_ago, db_conn):
+def not_transferred(
+    source_directory, pattern, since_hours_ago, recency_window_seconds, db_conn,
+):
     """
     Return filepaths missing from transfer database in a time window.
 
@@ -180,6 +190,9 @@ def not_transferred(source_directory, pattern, since_hours_ago, db_conn):
         Glob-style file pattern(s) matching for raw data.
     since_hours_ago : float
         The number of hours to search back from the current time.
+    recency_window_seconds : int
+        Only files last modified at least this many seconds ago will be
+        found.
     db_conn : psycopg2.extensions.connection or dict
         The raw transfer database connection or a dictionary of database
         connection information to create one from. The @with_db_conn will
@@ -193,7 +206,7 @@ def not_transferred(source_directory, pattern, since_hours_ago, db_conn):
     """
     now = datetime.utcnow()
     start_time = now - timedelta(hours=since_hours_ago)
-    end_time = now - timedelta(seconds=BACKFILL_RECENCY_WINDOW)
+    end_time = now - timedelta(seconds=recency_window_seconds)
     logger.debug(
         f"Searching for missing transfer of files last modified between {start_time} and "
         f"{end_time} (UTC)"

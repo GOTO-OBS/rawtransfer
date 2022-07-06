@@ -67,17 +67,22 @@ User=goto
 Environment=PYTHONUNBUFFERED=1
 Type=simple
 ExecStart=/home/goto/rawtransfer/.venv/bin/raw-transfer /data/images_dev goto@gotohead:/export/gotodata2/raw \
-                 --pattern "t*_r*_ut*.fits" \
+                 --pattern "t?_r*_ut?.fits" \
                  --header-card DATE-OBS
                  --db-host gotohead \
                  --db-user goto \
                  --db-name raw \
                  --db-port 5432 \
+                 --copy-timeout 60 \
                  --workers 8 \
                  --ssh-controlmaster \
                  --canary-interval 15 \
-                 --overwrite-unpacked-interval 600 \
                  --backfill-interval 1200 \
+                 --backfill-hours 12 \
+                 --backfill-recency-window 600 \
+                 --overwrite-unpacked-interval 1200 \
+                 --overwrite-unpacked-hours 12 \
+                 --overwrite-unpacked-recency-window 43200
                  --logfile /var/log/rawtransfer/rawtransfer.log \
                  --slack-webhook-url "https://hooks.slack.com/services/super/secret" \
                  --verbose

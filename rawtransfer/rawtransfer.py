@@ -114,14 +114,6 @@ def main(args=None):
         "resources are accessible. Set to <=0 to turn off checking resources.",
     )
     parser.add_argument(
-        "--backfill-hours",
-        "--bh",
-        type=float,
-        default=12.0,
-        help="Number of hours ago to search for files during any backfill "
-        "(either a single backfill or during a full run of the watcher).",
-    )
-    parser.add_argument(
         "--backfill-interval",
         "-bi",
         type=int,
@@ -138,13 +130,44 @@ def main(args=None):
         "mode in case of resource downtime.)",
     )
     parser.add_argument(
+        "--backfill-hours",
+        "--bh",
+        type=float,
+        default=12.0,
+        help="Number of hours ago to search for files during any backfill "
+        "(either a single backfill or during a full run of the watcher).",
+    )
+    parser.add_argument(
+        "--backfill-recency-window",
+        "--brw",
+        type=float,
+        default=600,
+        help="Only files older than this many seconds will be found during"
+        " any backfill (either a single backfill or during a full run "
+        "of the watcher).",
+    )
+    parser.add_argument(
         "--overwrite-unpacked-interval",
         "-oi",
         type=int,
-        default=600,
+        default=1200,
         help="Interval in seconds at which to overwrite a source raw "
         "data file with its compressed, packed version. Set to <= 0 "
         "turn off overwriting.",
+    )
+    parser.add_argument(
+        "--overwrite-unpacked-hours",
+        "--oh",
+        type=float,
+        default=12.0,
+        help="Number of hours ago to search for files during overwrite.",
+    )
+    parser.add_argument(
+        "--overwrite-unpacked-recency-window",
+        "--orw",
+        type=float,
+        default=600,
+        help="Only files older than this many seconds will be found during" " overwrite.",
     )
     parser.add_argument(
         "--patience",
@@ -247,11 +270,7 @@ def main(args=None):
     if (destination_host or db_conn_info is not None) and args_dict["canary_interval"] > 0:
         logger.info("Generating canary function")
         canary_f = functools.update_wrapper(
-            functools.partial(
-                utils.canary_func,
-                host=destination_host,
-                db_conn=db_conn_info,
-            ),
+            functools.partial(utils.canary_func, host=destination_host, db_conn=db_conn_info,),
             utils.canary_func,
         )
     else:
@@ -263,7 +282,10 @@ def main(args=None):
         logger.info("Generating overwrite unpacking function")
         overwrite_unpacked_f = functools.update_wrapper(
             functools.partial(
-                utils.overwrite_unpacked_func, source_directory=args_dict["source_directory"],
+                utils.overwrite_unpacked_func,
+                source_directory=args_dict["source_directory"],
+                since_hours_ago=args_dict["overwrite_unpacked_hours"],
+                recency_window_seconds=args_dict["overwrite_unpacked_recency_window"],
             ),
             utils.overwrite_unpacked_func,
         )
@@ -280,6 +302,7 @@ def main(args=None):
                 source_directory=args_dict["source_directory"],
                 pattern=args_dict["pattern"],
                 since_hours_ago=args_dict["backfill_hours"],
+                recency_window_seconds=args_dict["backfill_recency_window"],
                 db_conn=db_conn_info,
             ),
             rawtransfer.utils.not_transferred,
