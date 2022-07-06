@@ -57,7 +57,10 @@ def verify_and_pack_fits(filepath):
     # Remove any potentially left-over existing packed file
     cleanup_file(False, filepath_packed)
 
-    for executable, action in ([["fitscheck", "-i"], "verifying"], [["fpack"], "packing"]):
+    for executable, action in (
+        [["fitscheck", "-i"], "verifying"],
+        [["fpack", "-C", "-qt", "4"], "packing"],
+    ):
         logger.info(f"{action.capitalize()} fits file {filepath}")
         retcode = subprocess_run([*executable, filepath])
         if retcode:
