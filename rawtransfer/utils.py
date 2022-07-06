@@ -149,17 +149,17 @@ def overwrite_unpacked_func(source_directory):
     except subprocess.TimeoutExpired:
         logger.warning("Timed out while searching for files to overwrite unpacked")
         return
-    copied_filepaths = r.stdout.decode().split()
-    logger.info(f"Found {len(copied_filepaths)} to overwrite")
-    for copied_filepath in copied_filepaths:
-        unpacked_filepath = copied_filepath.rstrip(".copied")
-        packed_filepath = f"{unpacked_filepath}.fz"
+    filepaths_copied = r.stdout.decode().split()
+    logger.info(f"Found {len(filepaths_copied)} to overwrite")
+    for filepath_copied in filepaths_copied:
+        filepath_unpacked = filepath_copied.rstrip(".copied")
+        filepath_packed = f"{filepath_unpacked}.fz"
         try:
-            shutil.move(packed_filepath, unpacked_filepath)
+            shutil.move(filepath_packed, filepath_unpacked)
         except FileNotFoundError:
-            logger.warning(f"Tried to move non-existant file {packed_filepath}")
+            logger.warning(f"Tried to move non-existant file {filepath_packed}")
         else:
-            os.remove(copied_filepath)
+            os.remove(filepath_copied)
 
 
 @with_db_conn()
