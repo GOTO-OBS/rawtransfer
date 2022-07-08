@@ -174,9 +174,7 @@ class RawDataTransferEventHandler(PatternMatchingEventHandler):
     """
 
     def __init__(self, pattern, func, patience=0.02, task_queue=None):
-        logger.info(
-            f"Starting RawDataTransferEventHandler with patterns {pattern}"
-        )
+        logger.info(f"Starting RawDataTransferEventHandler with patterns {pattern}")
         self.patience = patience
         self.func = func
         self.task_queue = task_queue or TaskQueue(1)
@@ -192,10 +190,12 @@ class RawDataTransferEventHandler(PatternMatchingEventHandler):
         if event.src_path.endswith(".fz"):
             return
         # Only files moved *to* a matching pattern should be processed
-        if match_any_paths([event.dest_path],
-                           included_patterns=self.patterns,
-                           excluded_patterns=self.ignore_patterns,
-                           case_sensitive=self.case_sensitive):
+        if match_any_paths(
+            [event.dest_path],
+            included_patterns=self.patterns,
+            excluded_patterns=self.ignore_patterns,
+            case_sensitive=self.case_sensitive,
+        ):
             logger.info(f"File {event.src_path} was moved to {event.dest_path}")
             self.process(event.dest_path)
 
@@ -373,8 +373,9 @@ class Watcher:
         """Call the function to replace uncompressed files with compressed."""
         if self.overwrite_unpacked is None:
             return
-        logger.info("Running overwrite_unpacked")
+        logger.info("Running overwrite_unpacked function")
         self.overwrite_unpacked()
+        logger.info("Finished overwrite_unpacked function")
 
     def run_backfill(self):
         """Process any missing transfers."""
@@ -383,7 +384,7 @@ class Watcher:
         if not self.canary_success:
             logger.debug("Skipping backfill since canary is failing")
             return
-        logger.info("Running backfill")
+        logger.info("Running backfill function")
         # noinspection PyBroadException
         try:
             not_transferred_filepaths = self.backfill()
@@ -392,3 +393,4 @@ class Watcher:
         else:
             for not_transferred_filepath in not_transferred_filepaths:
                 self.event_handler.process(not_transferred_filepath)
+        logger.info("Finished backfill function")
