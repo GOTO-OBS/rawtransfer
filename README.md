@@ -29,9 +29,19 @@ arguments run `raw-transfer -h`.
 
 In order to run as an unattended service, but also even from the command line, you will need to:
 * set up passwordless ssh access to the remote data centre.
-* populate the `~/.pgpass` file of the user to be running `raw-transfer` with the database credentials. 
+* populate the `~/.pgpass` file of the user to be running `raw-transfer` with the database credentials.
 
-### Set up systemd service
+## Running rawtransfer
+
+The service can be ran in two modes:
+
+ * A **watcher** mode, best implemented by a systemd service (or similar)
+   * This mode will continuously monitor a directory for changes and initiate real-time transfer of files
+ * A **one-off** mode
+   * This mode will perform a single catch-up operation and transfer any missing files that were created 
+     during a given time-frame
+
+### Watcher (set up as a systemd service)
 
 Create the file `/etc/systemd/system/rawtransfer.service` with the below contents.
 You will need to replace the placeholder entries given in `{}`.
@@ -82,7 +92,7 @@ ExecStart=/home/goto/rawtransfer/.venv/bin/raw-transfer /data/images_dev goto@go
                  --backfill-recency-window 600 \
                  --overwrite-unpacked-interval 1200 \
                  --overwrite-unpacked-hours 12 \
-                 --overwrite-unpacked-recency-window 43200
+                 --overwrite-unpacked-recency-window 7200 \
                  --logfile /var/log/rawtransfer/rawtransfer.log \
                  --slack-webhook-url "https://hooks.slack.com/services/super/secret" \
                  --verbose
@@ -113,6 +123,32 @@ Follow the stream logging with:
 ```bash
 sudo journalctl -fu rawtransfer
 ```
+
+### One-off
+
+From the terminal one can run:
+
+```bash
+source /path/to/rawtransfer/.venv/bin/activate
+
+raw-transfer /data/images_dev goto@gotohead:/export/gotodata2/raw \
+                 --backfill-only \
+                 --pattern "t?_r*_ut?.fits" \
+                 --header-card DATE-OBS
+                 --db-host gotohead \
+                 --db-user goto \
+                 --db-name raw \
+                 --db-port 5432 \
+                 --copy-timeout 60 \
+                 --workers 8 \
+                 --ssh-controlmaster \
+                 --backfill-hours 24 \
+                 --verbose
+```
+
+The important arguments here being `--backfill-only`, which instructs the program to only do a one-off backfill operation
+then exist, and `--backfill-hours 24`, which indicates the age of the oldest file to transfer in hours as part of the
+back fill. See [Gotchas](#gotchas) with respect to packing files.
 
 ## Requirements
 
@@ -204,7 +240,7 @@ create index on transfer (file_transferred_at);               -- Not necessary, 
 
 ## Gotchas
 
-The directory to monitor should ideally be local device in order to react to inotify events. Monitoring 
+1) The directory to monitor should ideally be local device in order to react to inotify events. Monitoring 
 a remote device, mounted via NFS for example, is possible, but this will invoke a simple polling observer,
 and the events captured are prone to races.
   * For example, if the raw data producer writes to a temporary file and then moves to a final file, in
@@ -212,3 +248,7 @@ and the events captured are prone to races.
     a polling observer, depending on where it polls the file system with respect to the temporary file
     creation and move operations. One solution is to create the temporary file in a distinct (unwatched)
     directory first, and move it into the watched `source_directory` when complete.
+
+2) When running in [**one-off** mode](#one-off), files that are transfered will not have their original file
+overwritten with their `fpack` version, as occurs normally in **watcher** mode. This can be done manually, or
+safely ignored if the source data directory is periodically cleaned for space anyway.
