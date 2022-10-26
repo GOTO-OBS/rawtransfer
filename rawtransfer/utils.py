@@ -97,7 +97,7 @@ def ensure_host_reachable(host, ssh_controlmaster=True, timeout=5):
     )
     if retcode:
         raise TransferError(f"Failed to make ssh connection to host {host}")
-    logger.debug("Link connection established")
+    logger.debug("SSH link connection established")
 
 
 @with_db_conn()
@@ -105,6 +105,7 @@ def ensure_database_reachable(db_conn):
     logger.debug("Checking database connection")
     with db_curs(db_conn) as cursor:
         cursor.execute("select 1")
+        logger.debug("Database connection established")
 
 
 def canary_func(host=None, db_conn=None):
