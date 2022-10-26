@@ -93,13 +93,17 @@ class TaskQueue(queue.Queue):
 
     def pause(self):
         if not self._is_paused:
-            logger.info("Pausing task queue")
             self._is_paused = True
+            logger.info("Paused task queue")
+        else:
+            logger.info("Task queue already paused")
 
     def resume(self):
         if self._is_paused:
-            logger.info("Resuming task queue")
             self._is_paused = False
+            logger.info("Resumed task queue")
+        else:
+            logger.info("Task queue already running")
 
     def wait_for_resume(self):
         while self._is_paused:
@@ -119,7 +123,7 @@ class TaskQueue(queue.Queue):
         except self.retry_on as exception:
             logger.info(f"Got an expected exception {type(exception)} from task")
             logger.debug("", exc_info=True)
-            logger.info("Pausing task queue")
+            logger.info("Ensuring task queue is paused")
             self.pause()
             logger.info("Re-adding task to queue")
             self.add_task(task_func, *args, **kwargs)
@@ -292,6 +296,7 @@ class Watcher:
         self.slack_webhook_url = slack_webhook_url
 
         self._canary_success = True
+        self._canary_exception = None
         self._canary_status_time = time.time()
 
         self.__event_observer = Observer()
@@ -311,6 +316,18 @@ class Watcher:
         else:
             self._canary_status_time = time.time()
             self._canary_success = val
+
+    @property
+    def canary_exception(self):
+        return self._canary_exception
+
+    @canary_exception.setter
+    def canary_exception(self, val):
+        if val is None:
+            self._canary_exception = None
+        # Only update canary exception once per failure-block
+        elif self._canary_exception is None:
+            self._canary_exception = val
 
     def run(self):
         self.__start()
@@ -356,18 +373,23 @@ class Watcher:
         # noinspection PyBroadException
         try:
             self.canary()
-        except Exception:
+        except Exception as e:
             logger.exception("Canary raised exception")
             self.task_queue.pause()
             # Assume no access to outside world so no point trying to notify
             self.canary_success = False
+            self.canary_exception = e
         else:
             logger.debug("Canary passed successfully")
+            logger.debug("Ensuring task queue is running")
             self.task_queue.resume()
             if not self.canary_success:  # i.e. newly successful
                 if self.slack_webhook_url:
-                    utils.slack_notify_canary(self.slack_webhook_url, self.canary_status_duration)
+                    utils.slack_notify_canary(
+                        self.slack_webhook_url, self.canary_status_duration, self.canary_exception
+                    )
             self.canary_success = True
+            self.canary_exception = None
 
     def run_overwrite_unpacked(self):
         """Call the function to replace uncompressed files with compressed."""

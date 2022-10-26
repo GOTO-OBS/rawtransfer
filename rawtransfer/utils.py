@@ -265,7 +265,7 @@ def not_transferred(
     return not_transferred_filepaths
 
 
-def slack_notify_canary(webhook_url, duration):
+def slack_notify_canary(webhook_url, duration, exception):
     """Send a slack alert indicated the canary has revived"""
     logger.debug("Sending Slack notification about canary")
     slack_payload = {
@@ -282,6 +282,14 @@ def slack_notify_canary(webhook_url, duration):
                 "text": {
                     "type": "mrkdwn",
                     "text": f"At least one remote resource has been inaccessible since approximately {duration} .",
+                },
+            },
+            # A section desscribing the initial exception raised
+            {
+                "type": "section",
+                "text": {
+                    "type": "mrkdwn",
+                    "text": f"The initial exception was:\n```{exception}```",
                 },
             },
         ]
