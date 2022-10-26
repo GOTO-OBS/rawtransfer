@@ -76,10 +76,10 @@ Wants=postgresql.service
 User=goto
 Environment=PYTHONUNBUFFERED=1
 Type=simple
-ExecStart=/home/goto/rawtransfer/.venv/bin/raw-transfer /data/images_dev goto@gotohead:/export/gotodata2/raw \
+ExecStart=/home/goto/rawtransfer/.venv/bin/raw-transfer /data/images_dev goto@goto-gateway:/export/gotodata2/raw \
                  --pattern "t?_r*_ut?.fits" \
                  --header-card DATE-OBS
-                 --db-host gotohead \
+                 --db-host goto-gateway \
                  --db-user goto \
                  --db-name raw \
                  --db-port 5432 \
@@ -131,11 +131,11 @@ From the terminal one can run:
 ```bash
 source /path/to/rawtransfer/.venv/bin/activate
 
-raw-transfer /data/images_dev goto@gotohead:/export/gotodata2/raw \
+raw-transfer /data/images_dev goto@goto-gateway:/export/gotodata2/raw \
                  --backfill-only \
                  --pattern "t?_r*_ut?.fits" \
                  --header-card DATE-OBS
-                 --db-host gotohead \
+                 --db-host goto-gateway \
                  --db-user goto \
                  --db-name raw \
                  --db-port 5432 \
@@ -179,10 +179,10 @@ Once running (as a service or otherwise), `raw-transfer` performs the following 
   a short time between (`--patience`). Once the fize size is unchanging, it assumes the writing
   is complete. This latter method is more prone to backfire, as well as significantly slowing the 
   overall processing.
-* A task to process the file and transfer it to a remote location (`goto@gotohead:/export/gotodata2/raw`)
+* A task to process the file and transfer it to a remote location (`goto@goto-gateway:/export/gotodata2/raw`)
   is passed to the task queue. Once a thread is available, it will start processing the file
-  * If the transfer relies on remote resources of a host (`goto@gotohead`) and/or database 
-    (`--db-host goto` etc.), it will check these are available.
+  * If the transfer relies on remote resources of a host (`goto@goto-gateway`) and/or database, 
+    it will check these are available.
   * The file is checked for integrity and packed (compressed)
   * If a database is being used to store transfers, a sha1 hash for the packed file is calculated
     and inserted into the database. This effectively "locks" that hash
