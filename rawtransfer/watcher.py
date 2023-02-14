@@ -370,26 +370,33 @@ class Watcher:
         if self.canary is None:
             return
         logger.debug("Running canary")
+        # Canary function must fail twice in a row to avoid stopping the queue for transient glitches
         # noinspection PyBroadException
         try:
             self.canary()
-        except Exception as e:
-            logger.exception("Canary raised exception")
-            self.task_queue.pause()
-            # Assume no access to outside world so no point trying to notify
-            self.canary_success = False
-            self.canary_exception = e
-        else:
-            logger.debug("Canary passed successfully")
-            logger.debug("Ensuring task queue is running")
-            self.task_queue.resume()
-            if not self.canary_success:  # i.e. newly successful
-                if self.slack_webhook_url:
-                    utils.slack_notify_canary(
-                        self.slack_webhook_url, self.canary_status_duration, self.canary_exception
-                    )
-            self.canary_success = True
-            self.canary_exception = None
+        except Exception:
+            logger.exception("Canary raised exception, double-checking")
+            time.sleep(0.25)  # A little wait, just to allow things to straighten out
+            try:
+                self.canary()
+            except Exception as e:
+                logger.exception("Canary raised exception again, pausing queue")
+                self.task_queue.pause()
+                # Assume no access to outside world so no point trying to notify
+                self.canary_success = False
+                self.canary_exception = e
+                return
+
+        logger.debug("Canary passed successfully")
+        logger.debug("Ensuring task queue is running")
+        self.task_queue.resume()
+        if not self.canary_success:  # i.e. newly successful
+            if self.slack_webhook_url:
+                utils.slack_notify_canary(
+                    self.slack_webhook_url, self.canary_status_duration, self.canary_exception
+                )
+        self.canary_success = True
+        self.canary_exception = None
 
     def run_overwrite_unpacked(self):
         """Call the function to replace uncompressed files with compressed."""
