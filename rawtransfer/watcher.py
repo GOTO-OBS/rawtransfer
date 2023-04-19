@@ -125,6 +125,7 @@ class TaskQueue(queue.Queue):
             logger.debug("", exc_info=True)
             logger.info("Ensuring task queue is paused")
             self.pause()
+            time.sleep(SLEEP_INTERVAL + 0.1)  # Give other threads a chance to see the pause
             logger.info("Re-adding task to queue")
             self.add_task(task_func, *args, **kwargs)
         except self.retry_on_immediate as exception:
@@ -150,7 +151,7 @@ class TaskQueue(queue.Queue):
                 # Purposefully timeout so that we have a chance to return to the
                 # start of the while-loop, and thus check if the queue has been
                 # paused.
-                task_func, args, kwargs = self.get(timeout=SLEEP_INTERVAL)
+                task_func, args, kwargs = self.get(timeout=0)
             except queue.Empty:
                 continue
             # Convert the kwargs back from a str to dict (see self.add_task())
