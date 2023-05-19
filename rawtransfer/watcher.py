@@ -1,5 +1,6 @@
 import json
 import logging
+import random
 import os
 import queue
 import threading
@@ -146,11 +147,14 @@ class TaskQueue(queue.Queue):
     def worker(self):
         logger.info("Thread started")
         while True:
+            # Always sleep for an interval to minimise cpu usage and jitter the
+            # sleep interval to avoid pile-up
+            time.sleep(SLEEP_INTERVAL * random.uniform(0.9, 1.1))
             self.wait_for_resume()
             try:
-                # Purposefully timeout so that we have a chance to return to the
-                # start of the while-loop, and thus check if the queue has been
-                # paused.
+                # Purposefully timeout immediately so that we have a chance to return
+                # to the start of the while-loop, and thus check if the queue has been
+                # paused. This minimises runnning tasks while the queue is paused.
                 task_func, args, kwargs = self.get(timeout=0)
             except queue.Empty:
                 continue

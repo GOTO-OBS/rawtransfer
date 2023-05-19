@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.2] - 2023-05
+ - The workers now forcfully sleep each iteration to avoid CPU hogging - this issue
+   arose due to the changes in 0.5.1. The position of this sleep maintains the 
+   improvement 0.5.1 brought.
+
 ## [0.5.1] - 2023-04
  - Set `timeout` to zero when trying to get a task from the queue and delay reinsertion
    of tasks after an exception by `SLEEP_INTERVAL`. This alleviates threads picking up 
