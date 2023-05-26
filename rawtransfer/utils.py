@@ -5,7 +5,9 @@ import shutil
 import subprocess
 import traceback
 from datetime import datetime, timedelta
+from typing import Union, Sequence
 
+import psycopg2
 import requests as requests
 from psycopg2 import sql
 from psycopg2.extras import execute_values
@@ -27,12 +29,17 @@ class TransferError(Exception):
     pass
 
 
+class RemotePermissionError(Exception):
+    pass
+
+
 def check_binaries(binaries):
     """Raises error if any of the binaries in the list are not found."""
     for binary in binaries:
         if shutil.which(binary) is None:
             raise RuntimeError(
-                f"Command `{binary}` was not found - ensure it is " f"installed and the system PATH"
+                f"Command `{binary}` was not found - ensure it is "
+                f"installed and in the system PATH"
             )
 
 
@@ -161,7 +168,7 @@ def overwrite_unpacked_func(source_directory, since_hours_ago, recency_window_se
     filepaths_copied = r.stdout.decode().split()
     logger.info(f"Found {len(filepaths_copied)} to overwrite")
     for filepath_copied in filepaths_copied:
-        filepath_unpacked = filepath_copied.rstrip(".copied")
+        filepath_unpacked = filepath_copied[: -len(".copied")]
         filepath_packed = f"{filepath_unpacked}.fz"
         try:
             shutil.move(filepath_packed, filepath_unpacked)
@@ -173,7 +180,12 @@ def overwrite_unpacked_func(source_directory, since_hours_ago, recency_window_se
 
 @with_db_conn()
 def not_transferred(
-    source_directory, pattern, since_hours_ago, recency_window_seconds, db_conn,
+    source_directory: str,
+    patterns: Sequence[str],
+    since_hours_ago: float,
+    recency_window_seconds: int,
+    db_conn: Union[psycopg2.extensions.connection, dict],
+    db_table: str,
 ):
     """
     Return filepaths missing from transfer database in a time window.
@@ -187,7 +199,7 @@ def not_transferred(
     ----------
     source_directory : str
         Directory in which to search for files.
-    pattern : Sequence
+    patterns : Sequence
         Glob-style file pattern(s) matching for raw data.
     since_hours_ago : float
         The number of hours to search back from the current time.
@@ -198,6 +210,8 @@ def not_transferred(
         The raw transfer database connection or a dictionary of database
         connection information to create one from. The @with_db_conn will
         generate the connection (if needed) and close it at the end.
+    db_table : str
+        Name of table in database in which to search for existing transfers.
 
     Returns
     -------
@@ -214,12 +228,12 @@ def not_transferred(
     )
 
     tocheck_filepaths = []
-    for pattern_ in pattern:
+    for pattern in patterns:
         search_args = [
             "find",
             source_directory,
             "-name",
-            f"{pattern_}",
+            pattern,
             "-newermt",
             f"{start_time}+00:00",
             "-not",
@@ -253,8 +267,8 @@ def not_transferred(
         query = sql.SQL(
             "select source_filepath from tocheck "
             "where not exists "
-            "(select from transfer where source_filepath = tocheck.source_filepath)"
-        )
+            "(select from {db_table} where source_filepath = tocheck.source_filepath)"
+        ).format(db_table=sql.Identifier(db_table))
         query_as_str = "  ".join(str(cursor.mogrify(query)).split())
         logger.debug(f"Running SQL query: {query_as_str}")
         cursor.execute(query)

@@ -57,12 +57,28 @@ def main(args=None):
         "This will prevent starting the watcher mode.",
     )
     parser.add_argument(
-        "--pattern",
+        "--patterns",
         "-p",
         type=str,
         nargs="+",
         default=["*.fits"],
-        help="Glob-style file pattern(s) matching for raw data.",
+        help="Glob-style file pattern(s) used for matching raw data to be transferred. "
+        "Files created in or moved into the directory structure of `source_directory` "
+        "will be matched against these patterns.",
+    )
+    parser.add_argument(
+        "--metadata-regex",
+        "--mr",
+        type=str,
+        default=None,
+        help="Regex used for extracting meta-data from the filenames when using a database "
+        "to store transfers. This regex should include named groups via the Python-specific "
+        "regex extension to capture meta-data values which will be stored in the transfer "
+        "database. These groups *must* be used to capture integers only and there *must* be "
+        "a column in the transfer database table matching each named group. "
+        "E.g. 'r(?P<run>\d+).fits' will capture the 'run' number from file names looking "
+        "something like 'r0123.fits' and store it as an int in the run column of the "
+        "database. If None, no meta-data capture is attempted.",
     )
     parser.add_argument(
         "--header-card",
@@ -79,6 +95,9 @@ def main(args=None):
     parser.add_argument("--db-name", type=str, default=None, help="Name of transfer database.")
     parser.add_argument("--db-user", type=str, default=None, help="User of transfer database.")
     parser.add_argument("--db-port", type=int, default=None, help="Port of transfer database.")
+    parser.add_argument(
+        "--db-table", type=str, default=None, help="Table name to use in the transfer database."
+    )
     parser.add_argument(
         "--copy-timeout",
         "-ct",
@@ -219,7 +238,11 @@ def main(args=None):
 
     if args_dict["logfile"] is not None:
         fh = handlers.TimedRotatingFileHandler(
-            args_dict["logfile"], when="d", interval=1, backupCount=9, utc=True,
+            args_dict["logfile"],
+            when="d",
+            interval=1,
+            backupCount=9,
+            utc=True,
         )
         fh.setFormatter(fmt)
         fh.setLevel(logging.DEBUG)
@@ -231,6 +254,8 @@ def main(args=None):
     user = args_dict["db_user"]
     port = args_dict["db_port"]
     if any((host, dbname, user, port)):
+        if not args_dict["db_table"]:
+            raise ValueError("Must specify a table name (`--db-table`) if using a database.")
         db_conn_info = dict(host=host, dbname=dbname, user=user, port=port)
         logger.info(f"Using transfer database connection {db_conn_info}")
     else:
@@ -244,7 +269,9 @@ def main(args=None):
         destination=args_dict["destination"],
         header_card=args_dict["header_card"],
         copy_timeout=args_dict["copy_timeout"],
+        metadata_regex=args_dict["metadata_regex"],
         db_conn=db_conn_info,
+        db_table=args_dict["db_table"],
         ssh_controlmaster=args_dict["ssh_controlmaster"],
     )
     str_sig = utils.stringify_signature(transfer.transfer_file, kwargs=partial_kwargs)
@@ -270,7 +297,11 @@ def main(args=None):
     if (destination_host or db_conn_info is not None) and args_dict["canary_interval"] > 0:
         logger.info("Generating canary function")
         canary_f = functools.update_wrapper(
-            functools.partial(utils.canary_func, host=destination_host, db_conn=db_conn_info,),
+            functools.partial(
+                utils.canary_func,
+                host=destination_host,
+                db_conn=db_conn_info,
+            ),
             utils.canary_func,
         )
     else:
@@ -300,10 +331,11 @@ def main(args=None):
             functools.partial(
                 rawtransfer.utils.not_transferred,
                 source_directory=args_dict["source_directory"],
-                pattern=args_dict["pattern"],
+                patterns=args_dict["patterns"],
                 since_hours_ago=args_dict["backfill_hours"],
                 recency_window_seconds=args_dict["backfill_recency_window"],
                 db_conn=db_conn_info,
+                db_table=args_dict["db_table"],
             ),
             rawtransfer.utils.not_transferred,
         )
@@ -320,7 +352,7 @@ def main(args=None):
         exception_callback_on_retry=True,
     )
     e = RawDataTransferEventHandler(
-        pattern=args_dict["pattern"],
+        patterns=args_dict["patterns"],
         func=transfer_file_partial,
         patience=args_dict["patience"],
         task_queue=q,

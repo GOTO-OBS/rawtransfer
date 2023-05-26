@@ -6,6 +6,7 @@ import shutil
 import subprocess
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Union, Optional
 
 import psycopg2
 from astropy.io import fits
@@ -18,13 +19,12 @@ from rawtransfer.utils import (
     ensure_host_reachable,
     FITSFileError,
     TransferError,
+    RemotePermissionError,
     DatabaseError,
     ssh_command,
 )
 
 logger = logging.getLogger(__name__)
-
-FILE_PATTERN = r"t(?P<tel>\d+)_r(?P<run>\d+)_ut(?P<ut>\d+).fits"
 
 
 def get_mtime_as_datetime(filepath):
@@ -75,9 +75,13 @@ def verify_and_pack_fits(filepath):
     return filepath_packed
 
 
-def ensure_transfer_not_exists(db_conn, sha1hash):
+def ensure_transfer_not_exists(
+    db_conn: psycopg2.extensions.connection, db_table: str, sha1hash: str
+):
     """Try insert the hash into database which will raise error if it already exists."""
-    query = sql.SQL("insert into transfer (sha1_hash) values (%s)")
+    query = sql.SQL("insert into {db_table} (sha1_hash) values (%s)").format(
+        db_table=sql.Identifier(db_table)
+    )
     params = (sha1hash,)
     try:
         with db_curs(db_conn) as cursor:
@@ -122,7 +126,8 @@ def setup_destination(
 
     logger.debug(f"Set source file date as {file_date}")
     destination_directory_full = os.path.join(
-        destination_directory, file_date.strftime("%Y-%m-%d"),
+        destination_directory,
+        file_date.strftime("%Y-%m-%d"),
     )
     logger.debug(f"Set full destination directory as {destination_directory_full}")
 
@@ -133,7 +138,7 @@ def setup_destination(
             + [destination_host, "mkdir", "-p", destination_directory_full]
         )
         if retcode:
-            raise TransferError(
+            raise RemotePermissionError(
                 f"Failed to make remote directories {destination_directory_full} "
                 f"on host {destination_host}"
             )
@@ -144,19 +149,26 @@ def setup_destination(
     return os.path.join(destination_directory_full, filename)
 
 
-def get_data_origin_values(filepath):
-    """Return data origin information based on format of filename"""
-    file_created_at = get_mtime_as_datetime(filepath)
-    filename = os.path.basename(filepath)
-    match = re.search(FILE_PATTERN, filename)
-    tel = int(match.group("tel"))
-    run = int(match.group("run"))
-    ut = int(match.group("ut"))
+def get_regex_group_dict(filename: str, regex: str = None) -> dict:
+    """Return a dictionary of matched regex groups in a filename"""
+    match = re.search(regex, filename)
+    if not match:
+        # This should never happen as the filename is checked before this function is called
+        raise TransferError(f"Could not parse filename {filename} with regex {regex}")
 
-    logger.debug(
-        f"Found file_created_at={file_created_at}, tel={tel}, run={run}, ut={ut} for {filepath}"
-    )
-    return file_created_at, tel, run, ut
+    # Find the names of the capture groups in the regex
+    group_dict = match.groupdict()
+    # For now, we only support integer values matched in the regex
+    try:
+        group_dict = {k: int(v) for k, v in sorted(group_dict.items())}
+    except ValueError:
+        raise TransferError(
+            f"Could not extract origin values from filename {filename}" f" using regex {regex}"
+        )
+    # Convert dictionary to nice string for logging
+    origin_values_str = ", ".join([f"{k}={v}" for k, v in group_dict.items()])
+    logger.debug(f"Found {origin_values_str} for {filename} ")
+    return group_dict
 
 
 def cleanup_file(host, filepath, ssh_controlmaster=True):
@@ -183,7 +195,7 @@ def cleanup_file(host, filepath, ssh_controlmaster=True):
 
 
 def copy_file(source, destination_host, destination_filepath, copy_timeout):
-    """Perform an scp copy of a file and attempt to clean up on failure."""
+    """Perform an `scp` copy of a file and attempt to clean up on failure."""
 
     if destination_host:
         destination = ":".join([destination_host, destination_filepath])
@@ -206,41 +218,40 @@ def copy_file(source, destination_host, destination_filepath, copy_timeout):
 
 
 def write_to_database(
-    db_conn,
-    sha1hash,
-    source_filepath,
-    file_created_at,
-    file_transferred_at,
-    filepath_destination,
-    tel,
-    run,
-    ut,
+    db_conn: psycopg2.extensions.connection,
+    db_table: str,
+    sha1hash: str,
+    source_filepath: str,
+    file_created_at: datetime,
+    file_transferred_at: datetime,
+    filepath_destination: str,
+    extra_db_data: Optional[dict] = None,
 ):
     """Updates the empty database row with all column entries"""
+    extra_db_keys, extra_db_values = extra_db_data.keys(), tuple(extra_db_data.values())
+    extra_db_info_sql = sql.SQL(", ").join([sql.SQL(f"{k} = %s") for k in extra_db_keys])
     query = sql.SQL(
         """
-        update transfer
+        update {db_table}
         set
         source_filepath = %s,
         file_created_at = %s,
         file_transferred_at = %s,
         filepath = %s,
-        tel = %s,
-        run = %s,
-        ut = %s
+        {extra_db_info_sql}
         where sha1_hash = %s
         returning filepath
         """
-    )
+    ).format(db_table=sql.Identifier(db_table), extra_db_info_sql=extra_db_info_sql)
     params = (
-        source_filepath,
-        file_created_at,
-        file_transferred_at,
-        filepath_destination,
-        tel,
-        run,
-        ut,
-        sha1hash,
+        (
+            source_filepath,
+            file_created_at,
+            file_transferred_at,
+            filepath_destination,
+        )
+        + extra_db_values
+        + (sha1hash,)
     )
     with db_curs(db_conn) as cursor:
         query_as_str = "  ".join(str(cursor.mogrify(query, params)).split())
@@ -256,8 +267,15 @@ def write_to_database(
 
 @with_db_conn()
 def transfer_file(
-    source_filepath, destination, header_card, copy_timeout, db_conn=None, ssh_controlmaster=True
-):
+    source_filepath: str,
+    destination: str,
+    header_card: str,
+    copy_timeout: int,
+    metadata_regex: str = None,
+    db_conn: Union[psycopg2.extensions.connection, dict] = None,
+    db_table: str = None,
+    ssh_controlmaster: bool = True,
+) -> None:
     """
     Transfer a file to a destination and populates a database record.
 
@@ -279,11 +297,15 @@ def transfer_file(
     copy_timeout : int
         Time, in seconds, to allow for scp file copying to take place, if
         exceeded an error is raised.
+    metadata_regex : str, optional
+        Regex to use to extract metadata from the filename.
     db_conn : psycopg2.extensions.connection or dict, optional
         The raw transfer database connection or a dictionary of database
         connection information to create one from. The @with_db_conn will
         generate the connection (if needed) and close it at the end. If
         `None`, no database actions are performed.
+    db_table : str, optional
+        Name of the database table to use. Requires `db_conn` to be set.
     ssh_controlmaster : boolean
         Whether to multiplex a connection for use by short remote operations.
 
@@ -316,7 +338,7 @@ def transfer_file(
         # ensure here no existing transfer matches the source file's hash
         # (i.e. to prevent duplicating)
         sha1hash = sha1sum(source_filepath_packed)
-        ensure_transfer_not_exists(db_conn, sha1hash)
+        ensure_transfer_not_exists(db_conn, db_table, sha1hash)
     else:
         sha1hash = None  # this is not needed without a database
         logger.debug("Skipping checking database for existing transfer")
@@ -337,17 +359,17 @@ def transfer_file(
 
     if db_conn is not None:
         # Determine some relevant values to be stored in the database.
-        file_created_at, tel, run, ut = get_data_origin_values(source_filepath)
+        file_created_at = get_mtime_as_datetime(source_filepath)
+        extra_db_data = get_regex_group_dict(os.path.basename(source_filepath), metadata_regex)
         write_to_database(
             db_conn,
+            db_table,
             sha1hash,
             source_filepath,
             file_created_at,
             file_transferred_at,
             destination_filepath,
-            tel,
-            run,
-            ut,
+            extra_db_data,
         )
     else:
         logger.debug("Skipping insertion of transfer into database")

@@ -5,10 +5,10 @@ import os
 import queue
 import threading
 import time
-from typing import Optional
+from typing import Optional, Callable, Sequence
 
 import humanize as humanize
-from watchdog.events import PatternMatchingEventHandler
+from watchdog.events import PatternMatchingEventHandler, FileMovedEvent, FileCreatedEvent
 from watchdog.observers import Observer
 from watchdog.utils.patterns import match_any_paths
 
@@ -97,14 +97,14 @@ class TaskQueue(queue.Queue):
             self._is_paused = True
             logger.info("Paused task queue")
         else:
-            logger.info("Task queue already paused")
+            logger.debug("Task queue already paused")
 
     def resume(self):
         if self._is_paused:
             self._is_paused = False
             logger.info("Resumed task queue")
         else:
-            logger.info("Task queue already running")
+            logger.debug("Task queue already running")
 
     def wait_for_resume(self):
         while self._is_paused:
@@ -182,19 +182,26 @@ class RawDataTransferEventHandler(PatternMatchingEventHandler):
         a TaskQueue with one thread will be created.
     """
 
-    def __init__(self, pattern, func, patience=0.02, task_queue=None):
-        logger.info(f"Starting RawDataTransferEventHandler with patterns {pattern}")
+    def __init__(
+        self,
+        patterns: Sequence[str],
+        func: Callable,
+        patience: float = 0.02,
+        task_queue: TaskQueue = None,
+    ):
+        logger.info(f"Starting RawDataTransferEventHandler with patterns '{patterns}'")
         self.patience = patience
         self.func = func
         self.task_queue = task_queue or TaskQueue(1)
 
         super().__init__(
-            patterns=pattern, ignore_directories=True,
+            patterns=patterns,
+            ignore_directories=True,
         )
 
-    def on_moved(self, event):
-        """Called whenever a file is moved to a matching pattern"""
-        # Move operations are made by the overwrite unpacked - here we
+    def on_moved(self, event: FileMovedEvent):
+        """Called whenever a file is moved to or from a matching pattern"""
+        # Move operations are also made by the overwrite_unpacked operation - here we
         # ignore them
         if event.src_path.endswith(".fz"):
             return
@@ -208,7 +215,7 @@ class RawDataTransferEventHandler(PatternMatchingEventHandler):
             logger.info(f"File {event.src_path} was moved to {event.dest_path}")
             self.process(event.dest_path)
 
-    def on_created(self, event):
+    def on_created(self, event: FileCreatedEvent):
         """Called whenever a file matching the pattern is created"""
         logger.info(f"File {event.src_path} was created")
         if self.patience:
@@ -217,13 +224,14 @@ class RawDataTransferEventHandler(PatternMatchingEventHandler):
             while file_size != os.path.getsize(event.src_path):
                 file_size = os.path.getsize(event.src_path)
                 time.sleep(self.patience)
-            logger.info(f"File {event.src_path} transfer appears to be complete")
+            logger.info(f"File {event.src_path} writing appears to be complete")
         self.process(event.src_path)
 
     def process(self, filepath):
         logger.info(f"Adding processing of {filepath} to task queue")
         self.task_queue.add_task(
-            self.func, filepath,
+            self.func,
+            filepath,
         )
 
 
@@ -257,7 +265,7 @@ class Watcher:
     overwrite_unpacked_interval : int
         The interval, in seconds, to run `overwrite_unpacked` on.
         Accuracy of this being enforced is limited by SLEEP_INTERVAL.
-   backfill : callable, optional
+    backfill : callable, optional
         A function to be called on an interval that will return a list
         of filepaths that do not exist in the transfer database and
         which require processing. Should take no arguments.
@@ -271,7 +279,7 @@ class Watcher:
 
     Example
     -------
-    >>> event_handler = RawDataTransferEventHandler(pattern=("*.fits",))
+    >>> event_handler = RawDataTransferEventHandler(patterns=["*.fits",])
     >>> watcher = Watcher("/path/to/dir", event_handler)
     >>> watcher.run()
     """

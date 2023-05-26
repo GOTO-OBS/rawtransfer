@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2023-06
+ - Fix potential bug when removing `"*.copied"` files after a transfer
+ - Parameterise meta data extraction from filenames as a configurable regex argument
+ - Allow the table name to use in the database to be specified as a command line argument
+ - Some improvement in type-hinting completion
+ - If a transfer fails to create the remote directories, an unexpected RemotePermissionError
+   is now raised, which will cause it to not be retried (and raise a Slack notification 
+   if configured)
+ - Minimum Python version is now 3.7
+
 ## [0.5.2] - 2023-05
  - The workers now forcfully sleep each iteration to avoid CPU hogging - this issue
    arose due to the changes in 0.5.1. The position of this sleep maintains the 

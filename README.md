@@ -1,3 +1,5 @@
+[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
+
 # Raw transfer
 
 Service to transfer raw telescope data from a local filesystem to a remote data centre.
@@ -5,7 +7,7 @@ Service to transfer raw telescope data from a local filesystem to a remote data 
 
 ## Installation
 
-Install and setup a python (3.6+) virtual environment at your favourite place:
+Optionally install and setup a python (3.7+) virtual environment at your favourite place:
 
 ```bash
 python -m venv .venv
@@ -76,13 +78,15 @@ Wants=postgresql.service
 User=goto
 Environment=PYTHONUNBUFFERED=1
 Type=simple
-ExecStart=/home/goto/rawtransfer/.venv/bin/raw-transfer /data/images_dev goto@goto-gateway:/export/gotodata2/raw \
-                 --pattern "t?_r*_ut?.fits" \
-                 --header-card DATE-OBS
+ExecStart=/home/goto/rawtransfer/.venv/bin/raw-transfer /data/goto/images goto@goto-gateway:/export/gotodata2/raw \
+                 --patterns "t?_r*_ut?.fits" \
+                 --metadata-regex "t(?P<tel>\d)_r(?P<run>\d+)_ut(?P<ut>\d).fits" \
+                 --header-card DATE-OBS \
                  --db-host goto-gateway \
                  --db-user goto \
-                 --db-name raw \
+                 --db-name rawtransfer \
                  --db-port 5432 \
+                 --db-table goto \
                  --copy-timeout 60 \
                  --workers 8 \
                  --ssh-controlmaster \
@@ -103,7 +107,7 @@ RestartSec=5s
 WantedBy=multi-user.target
 ```
 
-*(Note you may need to set up the logfile directory with correct permissions)*
+>  **Note:** you may need to set up the logfile directory with correct permissions
 
 Now enable and start the systemd service:
 
@@ -131,14 +135,16 @@ From the terminal one can run:
 ```bash
 source /path/to/rawtransfer/.venv/bin/activate
 
-raw-transfer /data/images_dev goto@goto-gateway:/export/gotodata2/raw \
+raw-transfer /data/goto/images goto@goto-gateway:/export/gotodata2/raw \
                  --backfill-only \
-                 --pattern "t?_r*_ut?.fits" \
-                 --header-card DATE-OBS
+                 --patterns "t?_r*_ut?.fits" \
+                 --metadata-regex "t(?P<tel>\d)_r(?P<run>\d+)_ut(?P<ut>\d).fits" \
+                 --header-card DATE-OBS \
                  --db-host goto-gateway \
                  --db-user goto \
-                 --db-name raw \
+                 --db-name rawtransfer \
                  --db-port 5432 \
+                 --db-table goto \
                  --copy-timeout 60 \
                  --workers 8 \
                  --ssh-controlmaster \
@@ -172,8 +178,8 @@ Once running (as a service or otherwise), `raw-transfer` performs the following 
 
 * Sets up a task queue with multiple thread workers (`--workers 8`) to hold and perform the processing tasks. 
 * Sets up a [watchdog](https://github.com/gorakhargosh/watchdog) observer to
-  monitor the source directory (`/data/images`) for new files matching some glob-style pattern 
-  (`--pattern "t*_r*_ut*.fits"`). The creation of these files should ideally be atomic - i.e.
+  monitor the source directory (`/data/goto/images`) for new files matching glob-style patterns 
+  (`--patterns "t?_r*_ut?.fits"`). The creation of these files should ideally be atomic - i.e.
   created by a `mv`-like operation after writing to a temporary filename. If not, and they are
   created and then written, the event handler will iteratively check the file size, waiting
   a short time between (`--patience`). Once the fize size is unchanging, it assumes the writing
@@ -192,8 +198,9 @@ Once running (as a service or otherwise), `raw-transfer` performs the following 
     its header card (`--header-card DATE-OBS`) - 12 hours.
   * A `scp` call is made to transfer the source file to the remote destination.
   * If a database is being used to store transfers, the row matching the sha1 hash of the file
-    is updated using some extra information from the filepath, as well as time stamps for the
-    file creation and transfer.
+    is updated with metadata based on the filename 
+    (`--metadata-regex "t(?P<tel>\d)_r(?P<run>\d+)_ut(?P<ut>\d).fits"`), as well as time stamps for 
+    the file creation and transfer.
 * If the task fails due to the inability to access any remote resource (e.g. a link goes down
   to the host/database), then it is reinserted into the task queue, and the task queue is paused
   until the [Canary](#Canary) returns successfully.
@@ -223,20 +230,24 @@ must have a table `transfer` in the public schema. This table should be defined 
 (or equivalently for whatever database flavour is being used):
 
 ```
-create table transfer(
+create table goto (                                           -- table name to match that given in the arguments when running
 sha1_hash varchar(40) primary key,                            -- sha1sum of raw data file
 source_filepath text,                                         -- filepath to original raw data file
 file_created_at timestamp without time zone,                  -- UTC time that original file was created
 file_transferred_at timestamp without time zone,              -- UTC time that file transfer completed
 filepath text,                                                -- filepath to transferred raw data file
-tel smallint,                                                 -- tel number of raw data scraped from filename
-run int,                                                      -- run number of raw data scraped from filename
-ut smallint,                                                  -- ut number of raw data scraped from filename
+tel smallint,                                                 -- [metadata column] tel number of raw data scraped from filename
+run int,                                                      -- [metadata column] run number of raw data scraped from filename
+ut smallint,                                                  -- [metadata column] ut number of raw data scraped from filename
 created_at timestamp without time zone default now() not null -- UTC time that database record was created
 );
 create index on transfer (source_filepath);                   -- Not necessary, but wise
 create index on transfer (file_transferred_at);               -- Not necessary, but wise
 ```
+
+>  **Note:** The [metadata columns] examples above are populated based on the named capture groups in the
+              `--metadata-regex` argument used in this readme. The names of these groups when running this
+              service must match similarly named columns in your database table.
 
 ## Gotchas
 
@@ -252,3 +263,6 @@ and the events captured are prone to races.
 2) When running in [**one-off** mode](#one-off), files that are transfered will not have their original file
 overwritten with their `fpack` version, as occurs normally in **watcher** mode. This can be done manually, or
 safely ignored if the source data directory is periodically cleaned for space anyway.
+
+3) The use of multiple glob-style patterns in the `--patterns` argument must only be done with mutually-exclusive
+patterns to prevent duplicate transfer attempts.
