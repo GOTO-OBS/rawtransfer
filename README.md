@@ -226,8 +226,8 @@ nature of the queries should work with other major (SQL) database flavours with 
 amendments.
 
 The database given by the connection arguments (`--db-host`,`--db-user`, `--db-name`, `--db-port`) 
-must have a table `transfer` in the public schema. This table should be defined as follows 
-(or equivalently for whatever database flavour is being used):
+must have a table `--db-table` in the public schema (here we use the example `"goto"`. This table 
+should be defined as follows (or equivalently for whatever database flavour is being used):
 
 ```
 create table goto (                                           -- table name to match that given in the arguments when running
@@ -241,13 +241,13 @@ run int,                                                      -- [metadata colum
 ut smallint,                                                  -- [metadata column] ut number of raw data scraped from filename
 created_at timestamp without time zone default now() not null -- UTC time that database record was created
 );
-create index on transfer (source_filepath);                   -- Not necessary, but wise
-create index on transfer (file_transferred_at);               -- Not necessary, but wise
+create index on goto (source_filepath);                   -- Not necessary, but wise
+create index on goto (file_transferred_at);               -- Not necessary, but wise
 ```
 
 >  **Note:** The [metadata columns] examples above are populated based on the named capture groups in the
               `--metadata-regex` argument used in this readme. The names of these groups when running this
-              service must match similarly named columns in your database table.
+              service must match same-named columns in the database table.
 
 ## Gotchas
 

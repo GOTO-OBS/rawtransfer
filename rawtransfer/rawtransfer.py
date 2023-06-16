@@ -76,7 +76,7 @@ def main(args=None):
         "regex extension to capture meta-data values which will be stored in the transfer "
         "database. These groups *must* be used to capture integers only and there *must* be "
         "a column in the transfer database table matching each named group. "
-        "E.g. 'r(?P<run>\d+).fits' will capture the 'run' number from file names looking "
+        r"E.g. 'r(?P<run>\d+).fits' will capture the 'run' number from file names looking "
         "something like 'r0123.fits' and store it as an int in the run column of the "
         "database. If None, no meta-data capture is attempted.",
     )
@@ -359,7 +359,7 @@ def main(args=None):
     )
 
     if args_dict["backfill_only"]:
-        logger.info(f"Starting single back-filling operation")
+        logger.info("Starting single back-filling operation")
         not_transferred_filepaths = backfill_f()
         for not_transferred_filepath in not_transferred_filepaths:
             e.process(not_transferred_filepath)

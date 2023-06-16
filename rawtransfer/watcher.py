@@ -87,7 +87,7 @@ class TaskQueue(queue.Queue):
             self.spawn_thread()
 
     def spawn_thread(self):
-        logger.info(f"Starting thread")
+        logger.info("Starting thread")
         t = threading.Thread(target=self.worker)
         t.daemon = True
         t.start()

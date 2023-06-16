@@ -153,7 +153,7 @@ def overwrite_unpacked_func(source_directory, since_hours_ago, recency_window_se
         "find",
         source_directory,
         "-name",
-        f"*.copied",
+        "*.copied",
         "-newermt",
         f"{start_time}+00:00",
         "-not",
