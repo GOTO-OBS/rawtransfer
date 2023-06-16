@@ -7,7 +7,15 @@ Service to transfer raw telescope data from a local filesystem to a remote data 
 
 ## Installation
 
-Optionally install and setup a python (3.7+) virtual environment at your favourite place:
+
+Clone the repo:
+
+```bash
+git clone https://github.com/GOTO-OBS/rawtransfer
+cd rawtransfer 
+```
+
+Install and setup a python (3.7+) virtual environment inside this directory (or your favourite place):
 
 ```bash
 python -m venv .venv
@@ -15,11 +23,9 @@ source .venv/bin/activate
 pip install --upgrade pip
 ```
 
-Clone the repo and install requirements:
+Install `rawtransfer`
 
 ```bash
-git clone https://github.com/GOTO-OBS/rawtransfer
-cd rawtransfer 
 pip install .
 ```
 
