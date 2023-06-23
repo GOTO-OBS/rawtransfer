@@ -272,3 +272,7 @@ safely ignored if the source data directory is periodically cleaned for space an
 
 3) The use of multiple glob-style patterns in the `--patterns` argument must only be done with mutually-exclusive
 patterns to prevent duplicate transfer attempts.
+
+4) When running in `--backfill-only` mode, the task queue will immediately re-attempt at failures due to timeouts,
+or an inability to contact the database or ssh to the host. Keep an eye on the transfer, the threads could fill
+quickly with tasks that cannot complete easily.

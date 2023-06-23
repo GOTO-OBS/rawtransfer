@@ -344,10 +344,24 @@ def main(args=None):
         logger.info("Skipping generation of back-filling function")
         backfill_f = None
 
+    # When back-filling, there is no watcher to revive the task-queue after
+    # a pause, so we must resort to retrying immediately. Added this to gotchas.
+    if args_dict["backfill_only"]:
+        pause_on = None
+        retry_on = (
+            (
+                TransferError,
+                psycopg2.OperationalError,
+                subprocess.TimeoutExpired,
+            ),
+        )
+    else:
+        pause_on = (TransferError, psycopg2.OperationalError)
+        retry_on = (subprocess.TimeoutExpired,)
     q = TaskQueue(
         num_workers=args_dict["workers"],
-        pause_on=(TransferError, psycopg2.OperationalError),
-        retry_on=(subprocess.TimeoutExpired,),
+        pause_on=pause_on,
+        retry_on=retry_on,
         exception_callback=exception_callback,
         exception_callback_on_retry=True,
     )
