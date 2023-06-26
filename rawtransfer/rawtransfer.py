@@ -15,7 +15,7 @@ import psycopg2
 
 import rawtransfer.utils
 from rawtransfer import utils, transfer
-from rawtransfer.utils import TransferError
+from rawtransfer.utils import TransferError, EmptyError
 from rawtransfer.watcher import TaskQueue, RawDataTransferEventHandler, Watcher
 
 logger = logging.getLogger("rawtransfer")
@@ -347,7 +347,7 @@ def main(args=None):
     # When back-filling, there is no watcher to revive the task-queue after
     # a pause, so we must resort to retrying immediately. Added this to gotchas.
     if args_dict["backfill_only"]:
-        pause_on = None
+        pause_on = (EmptyError,)
         retry_on = (
             (
                 TransferError,

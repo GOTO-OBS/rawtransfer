@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+
+## [0.6.3] - 2023-06
+ - Fix bug in `--backfill-only` mode when an exception was raised.
+
 ## [0.6.2] - 2023-06
  - The task queue is no longer permitted to pause during `--backfill-only`. This is a gotcha
    and has been added to the readme.

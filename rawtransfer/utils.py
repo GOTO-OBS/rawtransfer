@@ -33,6 +33,12 @@ class RemotePermissionError(Exception):
     pass
 
 
+class EmptyError(Exception):
+    """Never raised, but used to fill in the dynamic exception type when run in backfill-only mode."""
+
+    pass
+
+
 def check_binaries(binaries):
     """Raises error if any of the binaries in the list are not found."""
     for binary in binaries:
