@@ -349,11 +349,9 @@ def main(args=None):
     if args_dict["backfill_only"]:
         pause_on = (EmptyError,)
         retry_on = (
-            (
-                TransferError,
-                psycopg2.OperationalError,
-                subprocess.TimeoutExpired,
-            ),
+            TransferError,
+            psycopg2.OperationalError,
+            subprocess.TimeoutExpired,
         )
     else:
         pause_on = (TransferError, psycopg2.OperationalError)
