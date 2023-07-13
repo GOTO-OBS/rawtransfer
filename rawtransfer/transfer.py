@@ -122,7 +122,7 @@ def setup_destination(
             continue  # Check the next ext if it isn't found in this one
         break
 
-    file_date = datetime.strptime(file_header_card, "%Y-%m-%dT%H:%M:%S.%f") - timedelta(hours=12)
+    file_date = datetime.strptime(file_header_card, "%Y-%m-%dT%H:%M:%S.%f")
 
     logger.debug(f"Set source file date as {file_date}")
     destination_directory_full = os.path.join(
