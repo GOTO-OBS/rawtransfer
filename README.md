@@ -201,7 +201,7 @@ Once running (as a service or otherwise), `raw-transfer` performs the following 
     and would prevent any concurrent processing of the file.
   * The remote sub-directories are created if needed, following a `YYYY/MM/DD` structure. The 
     location of a file within this structure is determined by the value of the datetime stamp in
-    its header card (`--header-card DATE-OBS`) - 12 hours.
+    its header card (`--header-card DATE-OBS`).
   * A `scp` call is made to transfer the source file to the remote destination.
   * If a database is being used to store transfers, the row matching the sha1 hash of the file
     is updated with metadata based on the filename 
