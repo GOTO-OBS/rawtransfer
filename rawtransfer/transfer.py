@@ -101,7 +101,7 @@ def setup_destination(
     """
     Return the full filepath destination and create directories as needed.
 
-    Data are transferred following a YYYY-MM-DD sub-directory structure
+    Data are transferred following a YYYY/MM/DD sub-directory structure
     at the destination. The value of `header card` is used to assign files
     locations within this structure.
     """
@@ -127,7 +127,9 @@ def setup_destination(
     logger.debug(f"Set source file date as {file_date}")
     destination_directory_full = os.path.join(
         destination_directory,
-        file_date.strftime("%Y-%m-%d"),
+        file_date.strftime("%Y"),
+        file_date.strftime("%m"),
+        file_date.strftime("%d"),
     )
     logger.debug(f"Set full destination directory as {destination_directory_full}")
 
@@ -288,7 +290,7 @@ def transfer_file(
         e.g. `user@host:/path/to/destination`. The presence of ":" is used to
         indicate the destination is remote - ensure no other ":" characters
         are in the path, for example. `source` will be transferred into a
-        sub-directory `/path/to/destination/YYYY-MM-DD` based on the datetime
+        sub-directory `/path/to/destination/YYYY/MM/DD` based on the datetime
         stamp of the header card specified by `header_card`.
     header_card : str
         Name of the header card containing the datetime to use to organise
