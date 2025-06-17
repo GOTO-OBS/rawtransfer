@@ -2,6 +2,10 @@
 
 # Raw transfer
 
+![rt](https://github.com/user-attachments/assets/431b6ca6-9b31-402b-8a9f-a9081afe3977)
+
+
+
 Service to transfer raw telescope data from a local filesystem to a remote data centre.
 
 
