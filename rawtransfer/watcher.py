@@ -5,6 +5,7 @@ import os
 import queue
 import threading
 import time
+from collections import OrderedDict
 from typing import Optional, Callable, Sequence
 
 import humanize as humanize
@@ -71,16 +72,18 @@ class TaskQueue(queue.Queue):
         self.start_workers()
 
     def _init(self, maxsize):
-        """Override to use a set to ensure no duplicate entries"""
-        self.queue = set()
+        """Keep pending tasks unique and in insertion order."""
+        self.queue = OrderedDict()
 
     def _put(self, item):
-        """Override to work with set queue"""
-        self.queue.add(item)
+        if item in self.queue:
+            # Queue.put increments this after _put, even for a duplicate.
+            self.unfinished_tasks -= 1
+        else:
+            self.queue[item] = None
 
     def _get(self):
-        """Override to work with set queue"""
-        return self.queue.pop()
+        return self.queue.popitem(last=False)[0]
 
     def start_workers(self):
         for i in range(self.num_workers):
